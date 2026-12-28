@@ -119,14 +119,14 @@ const views = {
     main.innerHTML = '<h1>Confirmar acesso</h1><p>Toque no botão para entrar na sua conta.</p><button>Entrar</button><p role="alert"></p>';
     // exige clique: leitores de e-mail que abrem links não consomem o token
     main.querySelector('button').onclick = async () => {
-      try { await api('/auth/consume-link', 'POST', { token }); location.hash = '#/entrar'; }
+      try { await api('/auth/consume-link', 'POST', { token }); await afterLogin(); }
       catch (err) { main.querySelector('[role=alert]').textContent = err.message; }
     };
   },
   async entrar() {
     const me = await api('/auth/me');
     if (me.authenticated) {
-      main.innerHTML = `<p>Conectado como <b>${h(me.email)}</b>.</p><form class="card"><p>${me.has_password ? 'Trocar' : 'Criar'} senha (opcional)</p><input type="password" minlength="8" required autocomplete="new-password"> <button>Salvar</button><p role="status"></p></form><button id="out">Sair</button>`;
+      main.innerHTML = `<p>Conectado como <b>${h(me.email)}</b>.</p>${me.is_admin ? '<p><a class="btn" href="/admin.html">Abrir painel administrativo</a></p>' : ''}<form class="card"><p>${me.has_password ? 'Trocar' : 'Criar'} senha (opcional)</p><input type="password" minlength="8" required autocomplete="new-password"> <button>Salvar</button><p role="status"></p></form><button id="out">Sair</button>`;
       main.querySelector('#out').onclick = async () => { await api('/auth/logout', 'POST', {}); account(false); location.hash = '#/'; };
       main.querySelector('form').onsubmit = async (e) => {
         e.preventDefault();
@@ -146,12 +146,20 @@ const views = {
       };
     };
     submit('#magic', '/auth/request-link', (f) => { f.querySelector('[role=status]').textContent = 'Se o e-mail estiver correto, o link chegará em instantes.'; });
-    submit('#pass', '/auth/login', () => render());
+    submit('#pass', '/auth/login', afterLogin);
   },
 };
 
-const account = (on) => { document.querySelector('#acc').textContent = on ? 'Minha conta' : 'Entrar'; };
-const refreshAccount = () => api('/auth/me').then((me) => account(me.authenticated)).catch(() => {});
+const account = (on, admin = false) => {
+  document.querySelector('#acc').textContent = on ? 'Minha conta' : 'Entrar';
+  document.querySelector('#adm').hidden = !admin;
+};
+const afterLogin = async () => {
+  if ((await api('/auth/me')).is_admin) location.assign('/admin.html');
+  else if (location.hash === '#/entrar') render();
+  else location.hash = '#/entrar';
+};
+const refreshAccount = () => api('/auth/me').then((me) => account(me.authenticated, me.is_admin)).catch(() => {});
 
 async function render() {
   const [, name = '', ...args] = location.hash.split('/');

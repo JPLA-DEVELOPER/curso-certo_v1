@@ -4,6 +4,12 @@ import { pool } from './db/pool.js';
 import { createApp } from './app.js';
 
 if (!env.IP_HASH_SECRET) throw new Error('IP_HASH_SECRET ausente');
+// Promove o dono sem precisar de terminal. O login continua exigindo acesso ao e-mail ou a senha
+const adminEmail = env.ADMIN_EMAIL?.trim().toLowerCase();
+if (adminEmail?.includes('@')) {
+  await pool.query("INSERT INTO users (email, role) VALUES ($1,'admin') ON CONFLICT ((lower(email))) DO UPDATE SET role = 'admin'", [adminEmail]);
+  logger.info('administrador definido por ADMIN_EMAIL');
+}
 const server = createApp().listen(env.PORT, () => logger.info({ port: env.PORT, publicUrl: env.PUBLIC_URL }, 'servidor iniciado'));
 
 for (const signal of ['SIGTERM', 'SIGINT']) {

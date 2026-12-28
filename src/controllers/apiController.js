@@ -24,7 +24,7 @@ export async function logout(req, res) {
 }
 export async function me(req, res) {
   const user = req.userId ? await accounts.profile(req.userId) : null;
-  res.set('Cache-Control', 'no-store').json({ authenticated: Boolean(user), email: user?.email, has_password: user?.has_password });
+  res.set('Cache-Control', 'no-store').json({ authenticated: Boolean(user), email: user?.email, has_password: user?.has_password, is_admin: Boolean(user?.is_admin) });
 }
 export const exam = async (req, res) => res.json(await catalog.exam(req.valid.params.slug));
 export const topic = async (req, res) => res.set('Cache-Control', 'private, no-store').json(await catalog.topic(req.userId, req.valid.params.id));
