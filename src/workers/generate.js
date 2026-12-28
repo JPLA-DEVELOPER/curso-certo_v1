@@ -1,0 +1,24 @@
+// Uso: node src/workers/generate.js [--max=5] [--budget=240]   (chamado por agendador externo)
+import { parseArgs } from 'node:util';
+import { env } from '../config/env.js';
+import { logger } from '../config/logger.js';
+import { pool } from '../db/pool.js';
+import * as repo from '../repositories/generationJobRepository.js';
+import { createGemini } from '../services/geminiClient.js';
+import { createWorker } from '../services/generationWorkerService.js';
+
+const { values } = parseArgs({ options: { max: { type: 'string', default: '5' }, budget: { type: 'string', default: '240' } } });
+try {
+  if (!env.GEMINI_API_KEY) throw new Error('GEMINI_API_KEY ausente');
+  const run = createWorker({ repo, model: env.GEMINI_MODEL, intervalMs: env.GEMINI_MIN_INTERVAL_MS, log: logger,
+    generate: createGemini({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL }) });
+  const deadline = Date.now() + Number(values.budget) * 1000;
+  for (let i = 0; i < Number(values.max) && Date.now() < deadline; i++) {
+    if (['empty', 'gated', 'quota'].includes(await run(deadline))) break;
+  }
+} catch (err) {
+  logger.error({ err }, 'worker interrompido');
+  process.exitCode = 1;
+} finally {
+  await pool.end();
+}

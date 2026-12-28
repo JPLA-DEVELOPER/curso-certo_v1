@@ -1,0 +1,41 @@
+import { Router } from 'express';
+import { env } from '../config/env.js';
+import * as health from '../controllers/healthController.js';
+import * as exams from '../controllers/examController.js';
+import * as api from '../controllers/apiController.js';
+import { auth } from '../middlewares/auth.js';
+import { validate } from '../middlewares/validate.js';
+import { rateLimit } from '../middlewares/rateLimit.js';
+import { hit } from '../repositories/rateLimitRepository.js';
+import { listExams } from '../schemas/examSchemas.js';
+import { admin } from './admin.js';
+import * as s from '../schemas/apiSchemas.js';
+import * as checkout from '../controllers/checkoutController.js';
+import { payments } from '../services/paymentService.js';
+import { createWebhookHandler } from '../webhooks/mercadopago.js';
+
+const limiter = (name, limit, windowSeconds, failClosed) => rateLimit({ name, limit, windowSeconds, failClosed, store: hit, secret: env.IP_HASH_SECRET });
+const general = limiter('api', 120, 60);
+const sensitive = limiter('auth', 10, 600, true);
+
+export const router = Router();
+router.get('/health', health.live);
+router.get('/health/db', limiter('health-db', 10, 60), health.ready);
+router.use('/api', general);
+router.use('/api/admin', admin);
+router.get('/api/exams', validate(listExams), exams.list);
+router.get('/api/exams/:slug', validate(s.bySlug), api.exam);
+router.post('/api/auth/request-link', sensitive, validate(s.linkRequest), api.requestLink);
+router.post('/api/auth/consume-link', limiter('link', 20, 600, true), validate(s.linkConsume), api.consumeLink);
+router.post('/api/auth/password', auth(), sensitive, validate(s.newPassword), api.setPassword);
+router.post('/api/auth/login', sensitive, validate(s.credentials), api.login);
+router.post('/api/auth/logout', auth(), api.logout);
+router.get('/api/auth/me', auth({ required: false }), api.me);
+router.get('/api/topics/:id', auth({ required: false }), validate(s.byId), api.topic);
+router.post('/api/progress/answer', auth(), validate(s.answer), api.answer);
+router.get('/api/error-book', auth(), validate(s.paging), api.errorBook);
+router.delete('/api/error-book/:questionId', auth(), validate(s.byQuestion), api.removeError);
+
+router.post('/api/checkout/pix', limiter('checkout', 8, 600, true), validate(s.checkout), checkout.pix);
+router.post('/api/checkout/status', validate(s.orderStatus), checkout.status);
+router.post('/webhooks/mercadopago', limiter('webhook', 600, 60), createWebhookHandler({ service: payments }));

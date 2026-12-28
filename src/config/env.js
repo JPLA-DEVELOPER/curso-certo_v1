@@ -1,0 +1,27 @@
+import { z } from 'zod';
+
+const schema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: z.coerce.number().int().positive().default(3000),
+  DATABASE_URL: z.string().url(),
+  DATABASE_URL_DIRECT: z.string().url().optional(),
+  DB_SSL: z.enum(['true', 'false']).default('true'),
+  DB_POOL_MAX: z.coerce.number().int().min(1).max(20).default(5),
+  IP_HASH_SECRET: z.string().min(32).optional(), // exigido pelo servidor, não pelo worker
+  GEMINI_API_KEY: z.string().optional(),
+  GEMINI_MODEL: z.string().default('gemini-3.5-flash-lite'),
+  GEMINI_MIN_INTERVAL_MS: z.coerce.number().int().min(0).default(12000),
+  GEMINI_MAX_ATTEMPTS: z.coerce.number().int().min(1).max(20).default(5),
+  PUBLIC_URL: z.string().url().optional(),
+  MP_ACCESS_TOKEN: z.string().optional(),
+  MP_WEBHOOK_SECRET: z.string().optional(),
+  EMAIL_API_KEY: z.string().optional(),
+  EMAIL_FROM: z.string().email().optional(),
+});
+
+const parsed = schema.safeParse(process.env);
+if (!parsed.success) {
+  // Só os nomes das variáveis: nunca registrar valores
+  throw new Error(`Variáveis de ambiente inválidas: ${parsed.error.issues.map((i) => i.path.join('.')).join(', ')}`);
+}
+export const env = parsed.data;

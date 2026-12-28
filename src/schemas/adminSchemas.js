@@ -1,0 +1,21 @@
+import { z } from 'zod';
+const id = z.coerce.number().int().positive();
+const str = (max = 200) => z.string().trim().min(1).max(max);
+const slug = z.string().regex(/^[a-z0-9-]{1,120}$/);
+const opt = (schema) => z.preprocess((v) => (v === '' || v === undefined ? null : v), schema.nullable());
+const bool = z.preprocess((v) => v === true || v === 'true' || v === 'on', z.boolean());
+const body = (shape) => ({ body: z.object(shape).strict() });
+const withId = (shape) => ({ params: z.object({ id }), body: z.object(shape).strict() });
+
+export const byId = { params: z.object({ id }) };
+export const search = { query: z.object({ q: z.string().max(100).default('') }) };
+export const exam = body({ slug, title: str(), city: str(), state: z.string().regex(/^[A-Z]{2}$/), board: opt(str()), exam_date: opt(z.string().date()),
+  notice_url: opt(z.string().url().startsWith('https://')), published: bool });
+export const role = body({ examId: id, slug, title: str(), price_cents: id, valid_until: opt(z.string().datetime({ offset: true })) });
+export const topic = body({ examId: id, roleId: opt(id), discipline: str(), slug, title: str(), is_free_sample: bool });
+export const review = withId({ content_md: str(20000), source_note: str(500), published: bool, is_free_sample: bool });
+export const question = withId({ statement: str(2000), answer: z.enum(['A', 'B', 'C', 'D', 'E']), comment: str(2000) });
+// o texto-base vai para a IA: recusa e-mail e CPF colados por engano
+export const job = body({ topicId: id, sourceText: str(30000).refine((s) => !/[\w.+-]+@[\w-]+\.\w+|\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/.test(s), 'remova e-mails e CPFs do texto-base') });
+export const block = withId({ blocked: bool });
+export const access = withId({ roleId: id, active: bool });

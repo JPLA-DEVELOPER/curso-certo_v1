@@ -1,0 +1,26 @@
+export class GeminiError extends Error {
+  constructor(status, message, { retryAfterSeconds = 0, daily = false } = {}) {
+    super(message); Object.assign(this, { status, retryAfterSeconds, daily });
+  }
+}
+export function createGemini({ apiKey, model, fetchImpl = fetch }) {
+  return async ({ system, prompt }) => {
+    const res = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      method: 'POST', signal: AbortSignal.timeout(90_000),
+      headers: { 'x-goog-api-key': apiKey, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 8192 } }),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const details = body.error?.details ?? [];
+      throw new GeminiError(res.status, `Gemini ${res.status} ${body.error?.status ?? ''}`, {
+        retryAfterSeconds: parseFloat(details.find((d) => d.retryDelay)?.retryDelay) || 0,
+        daily: /PerDay/i.test(JSON.stringify(details)),
+      });
+    }
+    const out = body.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('');
+    if (!out) throw new GeminiError(502, 'resposta vazia ou bloqueada');
+    return out;
+  };
+}
