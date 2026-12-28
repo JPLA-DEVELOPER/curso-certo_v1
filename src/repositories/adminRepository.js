@@ -4,11 +4,11 @@ const one = async (sql, p, db) => (await all(sql, p, db))[0] ?? null;
 
 export const overview = async () => ({
   lookups: await all('SELECT kind, value FROM lookup_values ORDER BY value'),
-  exams: await all("SELECT id, slug, title, city, state, board, to_char(exam_date, 'YYYY-MM-DD') AS exam_date, notice_url, published, (SELECT filename FROM exam_notices n WHERE n.exam_id = exams.id) AS notice_file FROM exams ORDER BY id DESC"),
+  exams: await all("SELECT id, slug, title, city, state, board, to_char(exam_date, 'YYYY-MM-DD') AS exam_date, notice_url, published, (SELECT filename FROM exam_notices n WHERE n.exam_id = exams.id) AS notice_file, EXISTS (SELECT 1 FROM exam_images i WHERE i.exam_id = exams.id) AS has_image FROM exams ORDER BY id DESC"),
   roles: await all('SELECT id, exam_id, slug, title, price_cents, valid_until FROM roles ORDER BY id'),
   topics: await all('SELECT id, exam_id, role_id, slug, discipline, title, is_free_sample, published, content_md IS NOT NULL AS has_content FROM topics ORDER BY exam_id, discipline, id'),
   jobs: await all('SELECT id, topic_id, status, attempts, max_attempts, next_run_at, last_error FROM generation_jobs ORDER BY id DESC LIMIT 50'),
-  orders: await all("SELECT o.created_at, u.email, o.role_id, o.amount_cents, o.status FROM orders o JOIN users u ON u.id = o.user_id ORDER BY o.created_at DESC LIMIT 50"),
+  orders: await all("SELECT o.id, o.created_at, u.email, o.role_id, o.amount_cents, o.status FROM orders o JOIN users u ON u.id = o.user_id ORDER BY o.created_at DESC LIMIT 50"),
 });
 export const saveExam = (e) => one(`INSERT INTO exams (slug,title,city,state,board,exam_date,notice_url,published) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
   ON CONFLICT (slug) DO UPDATE SET title=$2, city=$3, state=$4, board=$5, exam_date=$6, notice_url=$7, published=$8 RETURNING id`,
@@ -29,7 +29,7 @@ export const editQuestion = (id, q) => one('UPDATE questions SET statement=$2, a
 export const deleteQuestion = (id) => one('DELETE FROM questions q USING topics t WHERE q.id=$1 AND t.id=q.topic_id AND NOT t.published RETURNING q.id', [id]);
 export const topicForJob = (id) => one('SELECT id, exam_id, role_id, slug, published FROM topics WHERE id=$1', [id]);
 export const retryJob = (id) => one("UPDATE generation_jobs SET status='pending', attempts=0, next_run_at=now(), last_error=NULL WHERE id=$1 AND status IN ('failed','retry') RETURNING id", [id]);
-export const users = (q) => all(`SELECT u.id, u.email, u.role, u.blocked_at, u.email_verified_at,
+export const users = (q) => all(`SELECT u.id, u.email, u.name, u.phone, u.state, u.role, u.blocked_at, u.email_verified_at,
   (SELECT string_agg(role_id::text, ', ') FROM entitlements e WHERE e.user_id=u.id AND e.active) AS access
   FROM users u WHERE u.email ILIKE '%' || $1 || '%' ORDER BY u.id DESC LIMIT 50`, [q]);
 export const block = (id, blocked) => withTransaction(async (db) => {
@@ -53,3 +53,23 @@ export const addQuestion = (topicId, q) => withTransaction(async (db) => {
     SELECT $1, COALESCE(MAX(num), 0) + 1, $2, $3, $4, $5, $6 FROM questions WHERE topic_id = $1 RETURNING id`,
     [topicId, q.kind, q.statement, q.options ? JSON.stringify(q.options) : null, q.answer, q.comment], db);
 });
+// pedidos e acessos não têm cascata: o banco recusa excluir o que já foi vendido
+const DOOMED = { topics: 't.id = $1', roles: 't.role_id = $1', exams: 't.exam_id = $1' };
+export const removeItem = async (table, id) => {
+  const { rows } = await pool.query(`SELECT f.storage_key FROM lesson_files f JOIN topics t ON t.id = f.topic_id WHERE f.storage_key IS NOT NULL AND ${DOOMED[table]}`, [id]);
+  const done = await one(`DELETE FROM ${table} WHERE id = $1 RETURNING id`, [id]);
+  return done && rows.map((x) => x.storage_key);
+};
+export const editUser = (id, p) => one('UPDATE users SET name = $2, phone = $3, state = $4 WHERE id = $1 RETURNING id', [id, p.name || null, p.phone || null, p.state || null]);
+export const userOrders = (id) => all('SELECT o.id, o.status, o.amount_cents, o.created_at, r.title AS role FROM orders o JOIN roles r ON r.id = o.role_id WHERE o.user_id = $1 ORDER BY o.created_at DESC', [id]);
+// quem já comprou não pode ser apagado (registro da venda): os dados pessoais são removidos
+export const deleteUser = async (id) => {
+  try { return await one("DELETE FROM users WHERE id = $1 AND role <> 'admin' RETURNING id", [id]); } catch (err) {
+    if (err.code !== '23503') throw err;
+    return one(`UPDATE users SET email = 'removido-' || id || '@anonimo.invalid', name = NULL, phone = NULL, state = NULL, password_hash = NULL, blocked_at = now()
+      WHERE id = $1 AND role <> 'admin' RETURNING id`, [id]);
+  }
+};
+export const deleteOrder = (id) => one("DELETE FROM orders WHERE id::text = $1 AND status IN ('expired', 'cancelled') RETURNING id", [id]);
+export const deleteJob = (id) => one("DELETE FROM generation_jobs WHERE id = $1 AND status <> 'running' RETURNING id", [id]);
+export const deleteNotice = (examId) => one('DELETE FROM exam_notices WHERE exam_id = $1 RETURNING exam_id', [examId]);

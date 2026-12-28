@@ -25,7 +25,8 @@ export const newQuestion = withId({ kind: z.enum(['certo_errado', 'multipla_esco
 newQuestion.body = newQuestion.body.refine((q) => (q.kind === 'certo_errado' ? !q.options && ['C', 'E'].includes(q.answer) : q.options?.some((o) => o.key === q.answer)),
   { path: ['answer'], message: 'o gabarito precisa ser uma das alternativas' });
 export const newFile = withId({ title: str(150), youtube: z.string().max(300).optional(), size: z.number().int().positive().max(500 * 1024 * 1024).optional(),
-  mime: z.enum(['video/mp4', 'video/webm', 'audio/mpeg', 'audio/mp4', 'audio/x-m4a', 'audio/ogg', 'audio/wav', 'application/pdf']).optional() });
+  mime: z.enum(['video/mp4', 'video/webm', 'audio/mpeg', 'audio/mp4', 'audio/x-m4a', 'audio/ogg', 'audio/wav', 'application/pdf', 'text/html']).optional() });
 export const prompt = body({ discipline: str(), instructions: str(10000), color: z.string().regex(/^#[0-9a-f]{6}$/i) });
 export const promptKey = body({ discipline: str() });
 export const newSource = withId({ title: str(150), url: z.string().url().max(1000).optional(), text: z.string().trim().min(1).max(60000).optional() });
+export const editUser = withId({ name: z.string().trim().max(120), phone: z.string().trim().max(20), state: z.string().regex(/^([A-Z]{2})?$/) });

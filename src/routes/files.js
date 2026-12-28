@@ -20,6 +20,12 @@ export async function serveFile(req, res) {
   }
   if (!file.data) throw new HttpError(404, 'not_found');
   res.set({ 'Content-Type': file.mime, 'Accept-Ranges': 'bytes', 'Content-Disposition': 'inline' });
+  // página enviada roda isolada: sem acesso a cookies, à sessão ou à API do site
+  if (file.mime === 'text/html') {
+    res.set('Content-Type', 'text/html; charset=utf-8').set('Content-Security-Policy',
+      "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' https:; style-src 'unsafe-inline' https:; img-src data: https:; font-src data: https:; media-src data: https:; frame-ancestors 'self'");
+    return res.send(file.data);
+  }
   const range = req.range(file.data.length); // necessário para avançar áudio e vídeo (Safari exige)
   if (Array.isArray(range) && range.type === 'bytes') {
     const [{ start, end }] = range;

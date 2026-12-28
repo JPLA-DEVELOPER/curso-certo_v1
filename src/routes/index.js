@@ -10,6 +10,8 @@ import { hit } from '../repositories/rateLimitRepository.js';
 import { noticeBySlug } from '../repositories/catalogRepository.js';
 import { HttpError } from '../config/errors.js';
 import { serveFile } from './files.js';
+import * as pages from '../repositories/pageRepository.js';
+import { landing } from './landing.js';
 import { listExams } from '../schemas/examSchemas.js';
 import { admin } from './admin.js';
 import * as s from '../schemas/apiSchemas.js';
@@ -28,7 +30,14 @@ router.use('/api', general);
 router.use('/api/admin', admin);
 router.get('/api/exams', validate(listExams), exams.list);
 router.get('/api/exams/:slug', validate(s.bySlug), api.exam);
-router.get('/api/site', (_req, res) => res.json({ email: env.CONTACT_EMAIL, whatsapp: env.CONTACT_WHATSAPP?.replace(/\D/g, '') }));
+router.get('/oferta/:id', landing);
+router.get('/api/site', (_req, res) => res.json({ seller: env.SELLER_NAME, document: env.SELLER_DOC, email: env.CONTACT_EMAIL, whatsapp: env.CONTACT_WHATSAPP?.replace(/\D/g, '') }));
+router.get('/api/exams/:slug/page', validate(s.bySlug), async (req, res) => res.json({ content: (await pages.published(req.valid.params.slug))?.content ?? null }));
+router.get('/api/exams/:slug/image', validate(s.bySlug), async (req, res) => {
+  const image = await pages.image(req.valid.params.slug);
+  if (!image) throw new HttpError(404, 'not_found');
+  res.set('Cache-Control', 'public, max-age=300').type(image.mime).send(image.data);
+});
 router.get('/api/exams/:slug/edital', validate(s.bySlug), async (req, res) => {
   const file = await noticeBySlug(req.valid.params.slug);
   if (!file) throw new HttpError(404, 'not_found');
@@ -37,6 +46,7 @@ router.get('/api/exams/:slug/edital', validate(s.bySlug), async (req, res) => {
 router.post('/api/auth/request-link', sensitive, validate(s.linkRequest), api.requestLink);
 router.post('/api/auth/consume-link', limiter('link', 20, 600, true), validate(s.linkConsume), api.consumeLink);
 router.post('/api/auth/password', auth(), sensitive, validate(s.newPassword), api.setPassword);
+router.put('/api/auth/profile', auth(), validate(s.profile), api.saveProfile);
 router.post('/api/auth/login', sensitive, validate(s.credentials), api.login);
 router.post('/api/auth/logout', auth(), api.logout);
 router.get('/api/auth/me', auth({ required: false }), api.me);

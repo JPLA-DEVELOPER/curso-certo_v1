@@ -3,6 +3,7 @@ import * as catalog from '../services/catalogService.js';
 import { progress } from '../services/progressService.js';
 import * as files from '../repositories/fileRepository.js';
 import { forTopic } from '../repositories/promptRepository.js';
+import * as userRepo from '../repositories/userRepository.js';
 import { readToken } from '../middlewares/auth.js';
 
 const cookie = () => ({ httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: 30 * 864e5 });
@@ -26,7 +27,7 @@ export async function logout(req, res) {
 }
 export async function me(req, res) {
   const user = req.userId ? await accounts.profile(req.userId) : null;
-  res.set('Cache-Control', 'no-store').json({ authenticated: Boolean(user), email: user?.email, has_password: user?.has_password, is_admin: Boolean(user?.is_admin) });
+  res.set('Cache-Control', 'no-store').json({ authenticated: Boolean(user), email: user?.email, has_password: user?.has_password, is_admin: Boolean(user?.is_admin), name: user?.name, phone: user?.phone, state: user?.state });
 }
 export const exam = async (req, res) => res.json(await catalog.exam(req.valid.params.slug));
 export async function topic(req, res) {
@@ -38,4 +39,9 @@ export const errorBook = async (req, res) => res.json({ data: await progress.err
 export async function removeError(req, res) {
   await progress.remove(req.userId, req.valid.params.questionId);
   res.status(204).end();
+}
+
+export async function saveProfile(req, res) {
+  await userRepo.saveProfile(req.userId, req.valid.body);
+  res.json({ ok: true });
 }

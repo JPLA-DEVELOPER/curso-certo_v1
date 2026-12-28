@@ -9,7 +9,7 @@ export function createApp() {
   const app = express();
   app.set('trust proxy', 1); // proxy do Render
   const storage = r2Origin ? [r2Origin] : [];
-  const csp = { directives: { mediaSrc: ["'self'", ...storage], connectSrc: ["'self'", ...storage], frameSrc: ['https://www.youtube-nocookie.com'] } };
+  const csp = { directives: { mediaSrc: ["'self'", ...storage], connectSrc: ["'self'", ...storage], frameSrc: ["'self'", 'https://www.youtube-nocookie.com'] } };
   app.use(helmet({ contentSecurityPolicy: csp }), requestLog, express.json({ limit: '100kb' }), express.static(fileURLToPath(new URL('../public', import.meta.url))), router);
   app.get('/admin', (_req, res) => res.redirect('/admin.html'));
   // Página aberta por um endereço errado volta ao início; o navegador mantém o "#/link/..."

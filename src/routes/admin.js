@@ -9,6 +9,10 @@ import * as jobs from '../repositories/generationJobRepository.js';
 import * as s from '../schemas/adminSchemas.js';
 import { cacheKey } from '../services/generationService.js';
 import { randomUUID } from 'node:crypto';
+import * as landings from '../repositories/landingRepository.js';
+import { landingContent, LANDING_PROMPT } from '../services/landingService.js';
+import * as pages from '../repositories/pageRepository.js';
+import { pageContent, PAGE_PROMPT } from '../services/examPageService.js';
 import * as files from '../repositories/fileRepository.js';
 import { createGemini } from '../services/geminiClient.js';
 import { r2Origin, r2Url } from '../services/r2.js';
@@ -93,7 +97,7 @@ admin.post('/topics/:id/files', validate(s.newFile), route(async ({ params, body
   const youtubeId = body.youtube ? /(?:youtu\.be\/|[?&]v=|\/(?:embed|shorts|live)\/)([\w-]{11})/.exec(body.youtube)?.[1] : null;
   if (body.youtube && !youtubeId) throw new HttpError(400, 'invalid_youtube');
   if (!youtubeId && !r2Origin && body.size > 8 * 1024 * 1024) throw new HttpError(400, 'storage_missing');
-  const storageKey = !youtubeId && r2Origin ? `aulas/${params.id}/${randomUUID()}` : null;
+  const storageKey = !youtubeId && r2Origin && body.mime !== 'text/html' ? `aulas/${params.id}/${randomUUID()}` : null;
   const file = found(await files.create({ topicId: params.id, title: body.title, mime: youtubeId ? 'video/youtube' : body.mime, storageKey, youtubeId }));
   return { id: file.id, uploadUrl: storageKey && r2Url('PUT', storageKey, 3600), direct: Boolean(storageKey) };
 }));
@@ -123,6 +127,85 @@ admin.get('/sources/:id', validate(s.byId), async (req, res) => {
   res.set('Cache-Control', 'no-store').type(file.mime === 'text/plain' ? 'text/plain; charset=utf-8' : file.mime).send(file.data);
 });
 admin.delete('/sources/:id', validate(s.byId), route(async ({ params }) => found(await prompts.removeSource(params.id))));
+for (const table of ['exams', 'roles', 'topics']) {
+  admin.delete(`/${table}/:id`, validate(s.byId), async (req, res) => {
+    let keys;
+    try { keys = found(await repo.removeItem(table, req.valid.params.id)); } catch (err) {
+      if (err.code === '23503') return res.status(409).json({ error: 'has_sales' });
+      throw err;
+    }
+    await repo.audit(req.userId, `DELETE ${req.path}`);
+    if (r2Origin) await Promise.allSettled(keys.map((key) => fetch(r2Url('DELETE', key, 60), { method: 'DELETE' })));
+    res.json({ ok: true });
+  });
+}
+admin.get('/dashboard', route(() => pages.dashboard()));
+admin.get('/exams/:id/page', validate(s.byId), route(async ({ params }) => (await pages.get(params.id)) ?? { content: null, published: false }));
+admin.put('/exams/:id/page', validate(s.byId), async (req, res) => {
+  const content = pageContent.safeParse(req.body?.content);
+  if (!content.success) throw new HttpError(400, 'bad_request');
+  found(await pages.save(req.valid.params.id, content.data, req.body.published === true));
+  await repo.audit(req.userId, `PUT ${req.path}`);
+  res.json({ ok: true });
+});
+admin.delete('/exams/:id/page', validate(s.byId), route(async ({ params }) => found(await pages.remove(params.id))));
+admin.post('/exams/:id/page/generate', validate(s.byId), async (req, res) => {
+  if (!env.GEMINI_API_KEY) return res.status(400).json({ error: 'gemini_missing' });
+  const { id } = req.valid.params;
+  const file = await pages.notice(id);
+  if (!file) return res.status(400).json({ error: 'no_notice' });
+  try {
+    const generate = createGemini({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL });
+    const out = await generate({ system: PAGE_PROMPT, prompt: `Cargos: ${JSON.stringify(await pages.roles(id))}`,
+      files: [{ inlineData: { mimeType: 'application/pdf', data: file.data.toString('base64') } }] });
+    await pages.save(id, pageContent.parse(JSON.parse(out)), false); // nasce como rascunho
+  } catch (err) {
+    req.log.error({ err }, 'página do concurso não gerada');
+    return res.status(400).json({ error: 'page_failed' });
+  }
+  await repo.audit(req.userId, `POST ${req.path}`);
+  res.json({ ok: true });
+});
+admin.put('/exams/:id/image', validate(s.byId), express.raw({ type: ['image/png', 'image/jpeg', 'image/webp'], limit: '2mb' }), async (req, res) => {
+  if (!Buffer.isBuffer(req.body)) throw new HttpError(400, 'bad_request');
+  found(await pages.saveImage(req.valid.params.id, req.get('content-type'), req.body));
+  res.json({ ok: true });
+});
+admin.delete('/exams/:id/image', validate(s.byId), route(async ({ params }) => found(await pages.removeImage(params.id))));
+admin.get('/roles/:id/page', validate(s.byId), route(async ({ params }) => found(await landings.role(params.id))));
+admin.put('/roles/:id/page', validate(s.byId), async (req, res) => {
+  const content = landingContent.safeParse(req.body?.content);
+  if (!content.success) throw new HttpError(400, 'bad_request');
+  found(await landings.save(req.valid.params.id, content.data, req.body.published === true));
+  await repo.audit(req.userId, `PUT ${req.path}`);
+  res.json({ ok: true });
+});
+admin.delete('/roles/:id/page', validate(s.byId), route(async ({ params }) => found(await landings.remove(params.id))));
+admin.post('/roles/:id/page/generate', validate(s.byId), async (req, res) => {
+  if (!env.GEMINI_API_KEY) return res.status(400).json({ error: 'gemini_missing' });
+  const role = found(await landings.role(req.valid.params.id));
+  try {
+    const generate = createGemini({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL });
+    const out = await generate({ system: LANDING_PROMPT, prompt: JSON.stringify({ cargo: role.title, concurso: role.exam, cidade: role.city, uf: role.state,
+      disciplinas: (await landings.lessons(role.id)).map((l) => l.discipline), recursos: ['resumos por tópico', 'questões comentadas', 'caderno de erros'] }) });
+    await landings.save(role.id, landingContent.parse(JSON.parse(out)), false);
+  } catch (err) {
+    req.log.error({ err }, 'landing page não gerada');
+    return res.status(400).json({ error: 'page_failed' });
+  }
+  await repo.audit(req.userId, `POST ${req.path}`);
+  res.json({ ok: true });
+});
+admin.put('/users/:id', validate(s.editUser), route(async ({ params, body }) => found(await repo.editUser(params.id, body))));
+admin.get('/users/:id/orders', validate(s.byId), route(({ params }) => repo.userOrders(params.id)));
+admin.delete('/users/:id', validate(s.byId), route(async ({ params }) => found(await repo.deleteUser(params.id))));
+admin.delete('/orders/:id', async (req, res) => {
+  found(await repo.deleteOrder(String(req.params.id)));
+  await repo.audit(req.userId, `DELETE ${req.path}`);
+  res.json({ ok: true });
+});
+admin.delete('/jobs/:id', validate(s.byId), route(async ({ params }) => found(await repo.deleteJob(params.id))));
+admin.delete('/exams/:id/notice', validate(s.byId), route(async ({ params }) => found(await repo.deleteNotice(params.id))));
 admin.get('/users', validate(s.search), route(({ query }) => repo.users(query.q)));
 admin.post('/users/:id/block', validate(s.block), route(async ({ params, body }) => found(await repo.block(params.id, body.blocked))));
 admin.post('/users/:id/access', validate(s.access), route(async ({ params, body }) => found(await repo.setAccess(params.id, body.roleId, body.active))));

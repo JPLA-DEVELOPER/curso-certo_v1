@@ -1,0 +1,13 @@
+import { pool } from '../db/pool.js';
+const rows = async (sql, p) => (await pool.query(sql, p)).rows;
+const first = async (sql, p) => (await rows(sql, p))[0] ?? null;
+
+export const role = (id) => first(`SELECT r.id, r.title, r.price_cents, to_char(r.valid_until AT TIME ZONE 'America/Fortaleza', 'DD/MM/YYYY') AS until,
+  e.id AS exam_id, e.slug, e.title AS exam, e.city, e.state, e.published AS exam_published, p.content, p.published,
+  EXISTS (SELECT 1 FROM exam_images i WHERE i.exam_id = e.id) AS has_image
+  FROM roles r JOIN exams e ON e.id = r.exam_id LEFT JOIN role_pages p ON p.role_id = r.id WHERE r.id = $1`, [id]);
+export const lessons = (roleId) => rows(`SELECT t.discipline, COUNT(*)::int AS total FROM topics t JOIN roles r ON r.exam_id = t.exam_id
+  WHERE r.id = $1 AND t.published AND (t.role_id IS NULL OR t.role_id = r.id) GROUP BY t.discipline ORDER BY t.discipline`, [roleId]);
+export const save = (id, content, published) => first(`INSERT INTO role_pages (role_id, content, published) SELECT id, $2, $3 FROM roles WHERE id = $1
+  ON CONFLICT (role_id) DO UPDATE SET content = $2, published = $3 RETURNING role_id`, [id, JSON.stringify(content), published]);
+export const remove = (id) => first('DELETE FROM role_pages WHERE role_id = $1 RETURNING role_id', [id]);

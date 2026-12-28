@@ -8,7 +8,7 @@ export const ACCESS = `(t.is_free_sample OR EXISTS (
 
 export async function examBySlug(slug) {
   const { rows: [exam] } = await pool.query(
-    'SELECT id, slug, title, city, state, board, exam_date, notice_number, notice_url,\n     EXISTS (SELECT 1 FROM exam_notices n WHERE n.exam_id = exams.id) AS has_notice FROM exams WHERE slug = $1 AND published', [slug]);
+    'SELECT id, slug, title, city, state, board, exam_date, notice_number, notice_url,\n     EXISTS (SELECT 1 FROM exam_notices n WHERE n.exam_id = exams.id) AS has_notice, EXISTS (SELECT 1 FROM exam_images i WHERE i.exam_id = exams.id) AS has_image FROM exams WHERE slug = $1 AND published', [slug]);
   if (!exam) return null;
   const [roles, topics] = await Promise.all([
     pool.query('SELECT id, slug, title, price_cents FROM roles WHERE exam_id = $1 ORDER BY title', [exam.id]),

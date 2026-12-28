@@ -1,3 +1,4 @@
+import { overview, roleInfo } from '/page.js';
 import { h, md } from '/md.js';
 const main = document.querySelector('main');
 const MESSAGES = { locked: 'Conteúdo exclusivo para quem adquiriu este cargo.', invalid_credentials: 'E-mail ou senha incorretos.', rate_limited: 'Muitas tentativas. Aguarde um pouco.', validation_error: 'Confira os dados (senha com 8+ caracteres).', answer_correctly_first: 'Acerte a questão antes de removê-la.', not_found: 'Não encontrado.', already_owned: 'Este e-mail já tem acesso a este cargo. Entre na sua conta.', checkout_in_progress: 'Pedido em andamento. Tente em instantes.', payments_unavailable: 'Pagamento indisponível no momento.', invalid_link: 'Link inválido ou vencido. Peça um novo.', recent_link_required: 'Para mudar a senha, saia e entre de novo por um link de e-mail.' };
@@ -39,33 +40,48 @@ function questionCard(q, roleId, inBook = false) {
 
 const player = (f) => (f.youtube_id
   ? `<iframe src="https://www.youtube-nocookie.com/embed/${h(f.youtube_id)}" title="${h(f.title)}" referrerpolicy="strict-origin-when-cross-origin" allow="fullscreen" allowfullscreen loading="lazy"></iframe>`
+  : f.mime === 'text/html' ? `<iframe class="page" sandbox="allow-scripts" src="/api/files/${h(f.id)}" title="${h(f.title)}"></iframe><p><a href="/api/files/${h(f.id)}" target="_blank">Abrir em tela cheia</a></p>`
   : f.mime.startsWith('video') ? `<video controls preload="metadata" src="/api/files/${h(f.id)}"></video>`
   : f.mime.startsWith('audio') ? `<audio controls preload="none" src="/api/files/${h(f.id)}"></audio>`
   : `<a class="btn" href="/api/files/${h(f.id)}" target="_blank">Abrir PDF</a>`);
-const materials = (files = []) => [['Vídeos', 'video'], ['Áudios', 'audio'], ['Material em PDF', 'application']].map(([title, type]) => {
+const materials = (files = []) => [['Vídeos', 'video'], ['Áudios', 'audio'], ['Material em PDF', 'application'], ['Aulas interativas', 'text/html']].map(([title, type]) => {
   const found = files.filter((f) => f.mime.startsWith(type));
   return found.length ? `<h2>${title}</h2>${found.map((f) => `<div class="card"><p><b>${h(f.title)}</b></p>${player(f)}</div>`).join('')}` : '';
 }).join('');
 const money = (c) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 let lastExam = '#/concursos';
-const examCard = (e) => `<a class="card exam" href="#/concurso/${h(e.slug)}"><b>${h(e.title)}</b><span>${h(e.city)}/${h(e.state)}</span></a>`;
+const examCard = (e) => `<a class="card exam" href="#/concurso/${h(e.slug)}">${e.has_image ? `<img src="/api/exams/${h(e.slug)}/image" alt="">` : ''}<b>${h(e.title)}</b><span>${h(e.city)}/${h(e.state)}</span></a>`;
 const back = () => `<a class="back" href="${h(lastExam)}">‹ Voltar</a>`;
 async function copy(button, text) {
   try { await navigator.clipboard.writeText(text); button.textContent = 'Código copiado'; }
   catch { main.querySelector('textarea').select(); button.textContent = 'Selecione e copie o código'; }
 }
 
+const UFS = 'AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' ');
 const views = {
+  async senha() {
+    main.innerHTML = '<h1>Crie sua senha</h1><form class="card"><p>Com ela você entra sem precisar do link por e-mail.</p><input type="password" minlength="8" required autocomplete="new-password" placeholder="Senha (mínimo 8 caracteres)" aria-label="Nova senha"><input type="password" required autocomplete="new-password" placeholder="Repita a senha" aria-label="Repita a senha"><button>Salvar e continuar</button><p role="alert"></p></form><p><a href="#/entrar">Agora não</a></p>';
+    main.querySelector('form').onsubmit = async (e) => {
+      e.preventDefault();
+      const [a, b] = e.target.querySelectorAll('input');
+      const alert = main.querySelector('[role=alert]');
+      if (a.value !== b.value) { alert.textContent = 'As senhas não são iguais.'; return; }
+      try {
+        await api('/auth/password', 'POST', { password: a.value });
+        if ((await api('/auth/me')).is_admin) location.assign('/admin.html'); else location.hash = '#/entrar';
+      } catch (err) { alert.textContent = err.message; }
+    };
+  },
   async comprar(roleId) {
     const saved = JSON.parse(localStorage.getItem('pix') ?? '{}');
     const claim = saved.claim ?? `${crypto.randomUUID()}${crypto.randomUUID()}`;
     localStorage.setItem('pix', JSON.stringify({ ...saved, claim }));
-    main.innerHTML = `${back()}<h1>Pagamento por Pix</h1><form class="card"><p>Seu e-mail será o seu login.</p><input name="email" type="email" required placeholder="E-mail"> <button>Gerar Pix</button><p role="alert"></p></form>`;
+    main.innerHTML = `${back()}<h1>Pagamento por Pix</h1><form class="card"><p>Seu e-mail será o seu login. Usamos o nome e o WhatsApp para atender você sobre a compra. Veja a <a href="#/privacidade">Política de Privacidade</a>.</p><input name="name" required minlength="3" autocomplete="name" placeholder="Nome completo" aria-label="Nome completo"><input name="phone" type="tel" required pattern="[0-9 ()+\-]{10,20}" autocomplete="tel" placeholder="WhatsApp com DDD" aria-label="WhatsApp com DDD"><input name="email" type="email" required placeholder="E-mail"> <button>Gerar Pix</button><p role="alert"></p></form>`;
     main.querySelector('form').onsubmit = async (e) => {
       e.preventDefault();
       e.submitter.disabled = true;
       try {
-        const o = await api('/checkout/pix', 'POST', { email: e.target.email.value, roleId: Number(roleId), claim });
+        const o = await api('/checkout/pix', 'POST', { email: e.target.email.value, roleId: Number(roleId), claim, name: e.target.elements.namedItem('name').value, phone: e.target.elements.namedItem('phone').value });
         localStorage.setItem('pix', JSON.stringify({ claim, orderId: o.orderId }));
         sessionStorage.setItem('qr', JSON.stringify(o));
         location.hash = '#/pedido';
@@ -122,6 +138,20 @@ const views = {
       <p>Cada tópico traz um resumo e questões comentadas. O que você erra vai para o caderno de erros, para revisar depois.</p>
       <p>Os resumos e as questões são gerados com apoio de inteligência artificial a partir de textos oficiais e revisados antes da publicação. Na dúvida, vale sempre o edital e a lei.</p></div>`;
   },
+  async privacidade() {
+    const c = await api('/site');
+    const who = [c.seller ?? 'Curso Certo', c.document && `CPF/CNPJ ${c.document}`].filter(Boolean).join(', ');
+    const contact = c.email ? `<a href="mailto:${h(c.email)}">${h(c.email)}</a>` : 'os canais da página <a href="#/contato">Contato</a>';
+    const sections = [
+      ['Quem é responsável', `${h(who)} é o controlador dos dados tratados neste site. Contato: ${contact}.`],
+      ['Dados que coletamos', 'Nome, e-mail, WhatsApp e estado; senha (guardada apenas de forma protegida); pedidos e acessos; respostas e progresso nos estudos; e registros técnicos, como endereço IP, para segurança.'],
+      ['Para que usamos', 'Criar sua conta, processar a compra, liberar o curso, registrar seu progresso, prestar suporte, prevenir fraudes e cumprir obrigações legais. As bases são a execução do contrato, a obrigação legal e o legítimo interesse (art. 7º da LGPD).'],
+      ['Com quem compartilhamos', 'Somente com fornecedores necessários ao serviço: Mercado Pago (pagamentos), Brevo (e-mails), Render e serviços de banco de dados e armazenamento em nuvem (hospedagem). Alguns podem tratar dados fora do Brasil. Não vendemos seus dados.'],
+      ['Cookies e conteúdo externo', 'Usamos um cookie para manter você conectado e o armazenamento do navegador para o funcionamento do site. Vídeos do YouTube, quando exibidos, seguem a política do Google.'],
+      ['Por quanto tempo guardamos', 'Enquanto a conta existir. Registros de compra são mantidos pelo prazo exigido pela legislação.'],
+      ['Seus direitos', `Você pode pedir confirmação, acesso, correção, portabilidade, eliminação e informações sobre o compartilhamento, além de revogar consentimentos (art. 18 da LGPD). Fale por ${contact}. Também é possível reclamar à ANPD.`]];
+    main.innerHTML = `<h1>Política de Privacidade</h1><p>Atualizada em dezembro de 2026.</p><div class="card">${sections.map(([t, p]) => `<h2>${t}</h2><p>${p}</p>`).join('')}</div>`;
+  },
   async contato() {
     const c = await api('/site');
     main.innerHTML = `<h1>Contato</h1><p>Dúvidas sobre acesso, pagamento ou conteúdo? Fale com a gente.</p><div class="grid">
@@ -130,13 +160,23 @@ const views = {
       ${c.email || c.whatsapp ? '' : '<p class="card">Os canais de atendimento serão publicados em breve.</p>'}</div>`;
   },
   async concurso(slug) {
-    const { edital, roles } = await api(`/exams/${slug}`);
+    const [{ edital, roles }, { content }] = await Promise.all([api(`/exams/${slug}`), api(`/exams/${slug}/page`)]);
     lastExam = `#/concurso/${slug}`;
-    main.innerHTML = `<a class="back" href="#/concursos">‹ Concursos</a><h1>${h(edital.title)}</h1><p>${h(edital.city)}/${h(edital.state)} · Banca: ${h(edital.board ?? 'a definir')}
+    const selling = roles.filter((r) => r.disciplines.length); // só cargos com curso pronto
+    main.innerHTML = `<a class="back" href="#/concursos">‹ Concursos</a>${edital.has_image ? `<img class="banner" src="/api/exams/${h(edital.slug)}/image" alt="">` : ''}
+      <h1>${h(edital.title)}</h1><p>${h(edital.city)}/${h(edital.state)} · Banca: ${h(edital.board ?? 'a definir')}
       ${edital.notice_url?.startsWith('https://') ? ` · <a href="${h(edital.notice_url)}" rel="noopener" target="_blank">Edital oficial</a>` : ''}
-      ${edital.has_notice ? ` · <a href="/api/exams/${h(edital.slug)}/edital" download>Baixar edital (PDF)</a>` : ''}</p>
-      ${roles.map((r) => `<details class="card"><summary><b>${h(r.title)}</b> <span class="price">${money(r.price_cents)}</span></summary><p><a class="btn" href="#/comprar/${r.id}">Comprar com Pix</a></p>
-        ${r.disciplines.map((d) => `<h3>${h(d.discipline)}</h3>${d.topics.map((t) => `<p><a href="#/topico/${t.id}/${r.id}">${h(t.num ?? '')} ${h(t.title)}</a> ${t.is_free_sample ? '<span class="tag">amostra grátis</span>' : '🔒'}</p>`).join('')}`).join('')}</details>`).join('')}`;
+      ${edital.has_notice ? ` · <a href="/api/exams/${h(edital.slug)}/edital" download>Baixar edital (PDF)</a>` : ''}</p>${overview(content)}
+      ${selling.length ? `<h2>Escolha seu cargo</h2><select id="role" aria-label="Cargo">${selling.map((r) => `<option value="${r.id}">${h(r.title)}</option>`).join('')}</select><div id="info"></div>` : '<p class="card">Os cursos deste concurso serão publicados em breve.</p>'}`;
+    const select = main.querySelector('#role');
+    if (!select) return;
+    const show = () => {
+      const r = selling.find((x) => String(x.id) === select.value);
+      main.querySelector('#info').innerHTML = `<div class="buy"><div><b>Curso para ${h(r.title)}</b><span>${money(r.price_cents)}</span></div><a class="btn" href="#/comprar/${r.id}">Comprar com Pix</a></div>
+        ${roleInfo(content, r.id)}<h2>Aulas do curso</h2>${r.disciplines.map((d) => `<div class="card"><h3>${h(d.discipline)}</h3>${d.topics.map((t) => `<p><a href="#/topico/${t.id}/${r.id}">${h(t.num ?? '')} ${h(t.title)}</a> ${t.is_free_sample ? '<span class="tag">amostra grátis</span>' : '🔒'}</p>`).join('')}</div>`).join('')}`;
+    };
+    select.onchange = show;
+    show();
   },
   async topico(id, roleId) {
     const t = await api(`/topics/${id}`);
@@ -162,11 +202,17 @@ const views = {
   async entrar() {
     const me = await api('/auth/me');
     if (me.authenticated) {
-      main.innerHTML = `<h1>Minha conta</h1><p>Conectado como <b>${h(me.email)}</b>.</p><p><a class="btn" href="#/erros">Abrir meu caderno de erros</a></p>${me.is_admin ? '<p><a class="btn" href="/admin.html">Abrir painel administrativo</a></p>' : ''}<form class="card"><p>${me.has_password ? 'Trocar' : 'Criar'} senha (opcional)</p><input type="password" minlength="8" required autocomplete="new-password"> <button>Salvar</button><p role="status"></p></form><button id="out">Sair</button>`;
+      main.innerHTML = `<h1>Minha conta</h1><p>Conectado como <b>${h(me.email)}</b>.</p><p><a class="btn" href="#/erros">Abrir meu caderno de erros</a></p>${me.is_admin ? '<p><a class="btn" href="/admin.html">Abrir painel administrativo</a></p>' : ''}<form class="card" id="data"><h2>Meus dados</h2><label>Nome completo<input name="name" required minlength="3" autocomplete="name" value="${h(me.name)}"></label><label>WhatsApp com DDD<input name="phone" type="tel" required autocomplete="tel" value="${h(me.phone)}"></label><label>Estado<select name="state" required><option value="">Selecione…</option>${UFS.map((u) => `<option${u === me.state ? ' selected' : ''}>${u}</option>`).join('')}</select></label><button>Salvar dados</button><p role="status"></p></form><form class="card" id="pw"><p>${me.has_password ? 'Trocar' : 'Criar'} senha (opcional)</p><input type="password" minlength="8" required autocomplete="new-password"> <button>Salvar</button><p role="status"></p></form><button id="out">Sair</button>`;
       main.querySelector('#out').onclick = async () => { await api('/auth/logout', 'POST', {}); account(false); location.hash = '#/'; };
-      main.querySelector('form').onsubmit = async (e) => {
+      main.querySelector('#data').onsubmit = async (e) => {
         e.preventDefault();
-        const status = main.querySelector('[role=status]');
+        const note = e.target.querySelector('[role=status]');
+        try { await api('/auth/profile', 'PUT', Object.fromEntries(new FormData(e.target))); note.textContent = 'Dados salvos.'; }
+        catch { note.textContent = 'Confira o nome e o WhatsApp (DDD + número).'; }
+      };
+      main.querySelector('#pw').onsubmit = async (e) => {
+        e.preventDefault();
+        const status = e.target.querySelector('[role=status]');
         try { await api('/auth/password', 'POST', { password: e.target.querySelector('input').value }); status.textContent = 'Senha salva.'; }
         catch (err) { status.textContent = err.message; }
       };
@@ -191,7 +237,9 @@ const account = (on, admin = false) => {
   document.querySelector('#adm').hidden = !admin;
 };
 const afterLogin = async () => {
-  if ((await api('/auth/me')).is_admin) location.assign('/admin.html');
+  const me = await api('/auth/me');
+  if (!me.has_password && location.hash !== '#/senha') location.hash = '#/senha'; // primeiro acesso
+  else if (me.is_admin) location.assign('/admin.html');
   else if (location.hash === '#/entrar') render();
   else location.hash = '#/entrar';
 };
