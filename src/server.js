@@ -4,7 +4,7 @@ import { pool } from './db/pool.js';
 import { createApp } from './app.js';
 
 if (!env.IP_HASH_SECRET) throw new Error('IP_HASH_SECRET ausente');
-const server = createApp().listen(env.PORT, () => logger.info({ port: env.PORT }, 'servidor iniciado'));
+const server = createApp().listen(env.PORT, () => logger.info({ port: env.PORT, publicUrl: env.PUBLIC_URL }, 'servidor iniciado'));
 
 for (const signal of ['SIGTERM', 'SIGINT']) {
   process.once(signal, () => {
