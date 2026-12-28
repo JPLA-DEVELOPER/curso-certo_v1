@@ -3,7 +3,7 @@ const one = async (sql, params, db = pool) => (await db.query(sql, params)).rows
 
 export const ensure = (email) => one('INSERT INTO users (email) VALUES ($1) ON CONFLICT ((lower(email))) DO UPDATE SET email = users.email RETURNING id, email', [email]);
 export const findByEmail = (email) => one('SELECT id, password_hash, email_verified_at FROM users WHERE lower(email) = $1', [email]);
-export const findById = (id) => one('SELECT id, email, password_hash IS NOT NULL AS has_password, role = 'admin' AS is_admin FROM users WHERE id = $1', [id]);
+export const findById = (id) => one("SELECT id, email, password_hash IS NOT NULL AS has_password, role = 'admin' AS is_admin FROM users WHERE id = $1", [id]);
 export const recentTokens = async (userId) => (await one("SELECT count(*)::int AS n FROM login_tokens WHERE user_id = $1 AND created_at > now() - interval '15 minutes'", [userId])).n;
 export const createToken = (hash, userId, minutes) => pool.query(
   'INSERT INTO login_tokens (token_hash, user_id, expires_at) VALUES ($1, $2, now() + make_interval(mins => $3))', [hash, userId, minutes]);

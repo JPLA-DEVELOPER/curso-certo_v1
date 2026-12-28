@@ -3,7 +3,7 @@ const all = async (sql, p, db = pool) => (await db.query(sql, p)).rows;
 const one = async (sql, p, db) => (await all(sql, p, db))[0] ?? null;
 
 export const overview = async () => ({
-  exams: await all('SELECT id, slug, title, city, state, board, to_char(exam_date, 'YYYY-MM-DD') AS exam_date, notice_url, published FROM exams ORDER BY id DESC'),
+  exams: await all("SELECT id, slug, title, city, state, board, to_char(exam_date, 'YYYY-MM-DD') AS exam_date, notice_url, published FROM exams ORDER BY id DESC"),
   roles: await all('SELECT id, exam_id, slug, title, price_cents, valid_until FROM roles ORDER BY id'),
   topics: await all('SELECT id, exam_id, role_id, slug, discipline, title, is_free_sample, published, content_md IS NOT NULL AS has_content FROM topics ORDER BY exam_id, discipline, id'),
   jobs: await all('SELECT id, topic_id, status, attempts, max_attempts, next_run_at, last_error FROM generation_jobs ORDER BY id DESC LIMIT 50'),
