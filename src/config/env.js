@@ -3,6 +3,8 @@ import { z } from 'zod';
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   ADMIN_EMAIL: z.string().optional(), // este e-mail vira administrador ao iniciar o servidor
+  CONTACT_EMAIL: z.string().optional(), // aparecem na página Contato
+  CONTACT_WHATSAPP: z.string().optional(), // com DDI e DDD, ex.: 5588999999999
   PORT: z.coerce.number().int().positive().default(3000),
   DATABASE_URL: z.string().url(),
   DATABASE_URL_DIRECT: z.string().url().optional(),

@@ -3,7 +3,8 @@ const all = async (sql, p, db = pool) => (await db.query(sql, p)).rows;
 const one = async (sql, p, db) => (await all(sql, p, db))[0] ?? null;
 
 export const overview = async () => ({
-  exams: await all("SELECT id, slug, title, city, state, board, to_char(exam_date, 'YYYY-MM-DD') AS exam_date, notice_url, published FROM exams ORDER BY id DESC"),
+  lookups: await all('SELECT kind, value FROM lookup_values ORDER BY value'),
+  exams: await all("SELECT id, slug, title, city, state, board, to_char(exam_date, 'YYYY-MM-DD') AS exam_date, notice_url, published, (SELECT filename FROM exam_notices n WHERE n.exam_id = exams.id) AS notice_file FROM exams ORDER BY id DESC"),
   roles: await all('SELECT id, exam_id, slug, title, price_cents, valid_until FROM roles ORDER BY id'),
   topics: await all('SELECT id, exam_id, role_id, slug, discipline, title, is_free_sample, published, content_md IS NOT NULL AS has_content FROM topics ORDER BY exam_id, discipline, id'),
   jobs: await all('SELECT id, topic_id, status, attempts, max_attempts, next_run_at, last_error FROM generation_jobs ORDER BY id DESC LIMIT 50'),
@@ -19,7 +20,7 @@ export const saveTopic = (t) => one(`INSERT INTO topics (exam_id,role_id,discipl
   [t.examId, t.roleId, t.discipline, t.slug, t.title, t.is_free_sample]);
 export const topic = async (id) => {
   const t = await one('SELECT * FROM topics WHERE id = $1', [id]);
-  return t && { ...t, questions: await all('SELECT * FROM questions WHERE topic_id = $1 ORDER BY num', [id]) };
+  return t && { ...t, files: await all('SELECT id, title, mime FROM lesson_files WHERE topic_id = $1 ORDER BY id', [id]), questions: await all('SELECT * FROM questions WHERE topic_id = $1 ORDER BY num', [id]) };
 };
 export const reviewTopic = (id, v) => one(`UPDATE topics SET content_md=$2, source_note=$3, published=$4, is_free_sample=$5, reviewed_at=now()
   WHERE id=$1 AND (NOT $4::boolean OR EXISTS (SELECT 1 FROM questions WHERE topic_id=$1)) RETURNING id`, [id, v.content_md, v.source_note, v.published, v.is_free_sample]);
@@ -42,3 +43,13 @@ export const setAccess = (userId, roleId, active) => active
   : one('UPDATE entitlements SET active=false, revoked_at=now() WHERE user_id=$1 AND role_id=$2 RETURNING id', [userId, roleId]);
 export const isAdmin = async (id) => Boolean(await one("SELECT 1 FROM users WHERE id=$1 AND role='admin' AND blocked_at IS NULL", [id]));
 export const audit = (adminId, action) => pool.query('INSERT INTO admin_audit (admin_id, action) VALUES ($1,$2)', [adminId, action]);
+export const saveNotice = (examId, filename, data) => one(`INSERT INTO exam_notices (exam_id, filename, data) SELECT id, $2, $3 FROM exams WHERE id = $1
+  ON CONFLICT (exam_id) DO UPDATE SET filename = $2, data = $3, updated_at = now() RETURNING exam_id`, [examId, filename, data]);
+export const addLookup = async ({ kind, value }) => { await pool.query('INSERT INTO lookup_values (kind, value) VALUES ($1, $2) ON CONFLICT DO NOTHING', [kind, value]); return { ok: true }; };
+export const removeLookup = async ({ kind, value }) => { await pool.query('DELETE FROM lookup_values WHERE kind = $1 AND value = $2', [kind, value]); return { ok: true }; };
+export const addQuestion = (topicId, q) => withTransaction(async (db) => {
+  if (!(await one('SELECT id FROM topics WHERE id = $1 FOR UPDATE', [topicId], db))) return null;
+  return one(`INSERT INTO questions (topic_id, num, kind, statement, options, answer, comment)
+    SELECT $1, COALESCE(MAX(num), 0) + 1, $2, $3, $4, $5, $6 FROM questions WHERE topic_id = $1 RETURNING id`,
+    [topicId, q.kind, q.statement, q.options ? JSON.stringify(q.options) : null, q.answer, q.comment], db);
+});

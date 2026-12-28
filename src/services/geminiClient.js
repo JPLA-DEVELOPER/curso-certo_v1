@@ -4,12 +4,12 @@ export class GeminiError extends Error {
   }
 }
 export function createGemini({ apiKey, model, fetchImpl = fetch }) {
-  return async ({ system, prompt }) => {
+  return async ({ system, prompt, files = [] }) => {
     const res = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-      method: 'POST', signal: AbortSignal.timeout(90_000),
+      method: 'POST', signal: AbortSignal.timeout(180_000),
       headers: { 'x-goog-api-key': apiKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 8192 } }),
+      body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: prompt }, ...files] }],
+        generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 32768 } }),
     });
     const body = await res.json().catch(() => ({}));
     if (!res.ok) {

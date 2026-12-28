@@ -2,12 +2,15 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import helmet from 'helmet';
 import { requestLog, errorHandler } from './middlewares/common.js';
+import { r2Origin } from './services/r2.js';
 import { router } from './routes/index.js';
 
 export function createApp() {
   const app = express();
   app.set('trust proxy', 1); // proxy do Render
-  app.use(helmet(), requestLog, express.json({ limit: '100kb' }), express.static(fileURLToPath(new URL('../public', import.meta.url))), router);
+  const storage = r2Origin ? [r2Origin] : [];
+  const csp = { directives: { mediaSrc: ["'self'", ...storage], connectSrc: ["'self'", ...storage], frameSrc: ['https://www.youtube-nocookie.com'] } };
+  app.use(helmet({ contentSecurityPolicy: csp }), requestLog, express.json({ limit: '100kb' }), express.static(fileURLToPath(new URL('../public', import.meta.url))), router);
   app.get('/admin', (_req, res) => res.redirect('/admin.html'));
   // Página aberta por um endereço errado volta ao início; o navegador mantém o "#/link/..."
   app.use((req, res, next) => (req.method === 'GET' && !req.path.startsWith('/api') && req.accepts(['json', 'html']) === 'html' ? res.redirect('/') : next()));

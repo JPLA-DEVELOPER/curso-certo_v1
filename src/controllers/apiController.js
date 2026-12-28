@@ -1,6 +1,8 @@
 import { accounts } from '../services/authService.js';
 import * as catalog from '../services/catalogService.js';
 import { progress } from '../services/progressService.js';
+import * as files from '../repositories/fileRepository.js';
+import { forTopic } from '../repositories/promptRepository.js';
 import { readToken } from '../middlewares/auth.js';
 
 const cookie = () => ({ httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', maxAge: 30 * 864e5 });
@@ -27,7 +29,10 @@ export async function me(req, res) {
   res.set('Cache-Control', 'no-store').json({ authenticated: Boolean(user), email: user?.email, has_password: user?.has_password, is_admin: Boolean(user?.is_admin) });
 }
 export const exam = async (req, res) => res.json(await catalog.exam(req.valid.params.slug));
-export const topic = async (req, res) => res.set('Cache-Control', 'private, no-store').json(await catalog.topic(req.userId, req.valid.params.id));
+export async function topic(req, res) {
+  const lesson = await catalog.topic(req.userId, req.valid.params.id); // recusa antes de listar os materiais
+  res.set('Cache-Control', 'private, no-store').json({ ...lesson, files: await files.list(lesson.id), color: (await forTopic(lesson.id))?.color });
+}
 export const answer = async (req, res) => res.json(await progress.answer(req.userId, req.valid.body));
 export const errorBook = async (req, res) => res.json({ data: await progress.errorBook(req.userId, req.valid.query) });
 export async function removeError(req, res) {

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { Router } from 'express';
+import express, { Router } from 'express';
 import { env } from '../config/env.js';
 import { HttpError } from '../config/errors.js';
 import { auth } from '../middlewares/auth.js';
@@ -8,16 +8,27 @@ import * as repo from '../repositories/adminRepository.js';
 import * as jobs from '../repositories/generationJobRepository.js';
 import * as s from '../schemas/adminSchemas.js';
 import { cacheKey } from '../services/generationService.js';
-import { PROMPT_VERSION } from '../services/generationWorkerService.js';
+import { randomUUID } from 'node:crypto';
+import * as files from '../repositories/fileRepository.js';
+import { createGemini } from '../services/geminiClient.js';
+import { r2Origin, r2Url } from '../services/r2.js';
+import * as prompts from '../repositories/promptRepository.js';
+import { readLink } from '../services/linkReader.js';
+import { createWorker, DEFAULT_PROMPT, FORMAT, PROMPT_VERSION } from '../services/generationWorkerService.js';
 
-export async function enqueueTopic({ topicId, sourceText }) {
+export async function enqueueTopic({ topicId, sourceText = '', instructions }) {
   const t = await repo.topicForJob(topicId);
   if (!t) throw new HttpError(404, 'not_found');
   if (t.published) throw new HttpError(409, 'unpublish_first');
-  const sourceHash = createHash('sha256').update(sourceText).digest('hex');
+  const sources = await prompts.sources(topicId);
+  if (!sourceText && !sources.length) throw new HttpError(400, 'no_sources');
+  if (sources.filter((x) => x.mime === 'application/pdf').reduce((n, x) => n + x.size, 0) > 14e6) throw new HttpError(400, 'sources_too_big');
+  const text = instructions || (await prompts.forTopic(topicId))?.instructions || DEFAULT_PROMPT;
+  const sourceHash = createHash('sha256').update(JSON.stringify([sourceText, text, sources.map((x) => x.hash)])).digest('hex');
   const key = cacheKey({ examId: t.exam_id, roleId: t.role_id, topicSlug: t.slug, promptVersion: PROMPT_VERSION, sourceHash });
-  const job = await jobs.enqueue({ examId: t.exam_id, roleId: t.role_id, topicSlug: t.slug, topicId: t.id, sourceText, sourceHash, cacheKey: key, maxAttempts: env.GEMINI_MAX_ATTEMPTS });
-  return { queued: Boolean(job) };
+  const job = await jobs.enqueue({ examId: t.exam_id, roleId: t.role_id, topicSlug: t.slug, topicId: t.id, sourceText, sourceHash, cacheKey: key, maxAttempts: env.GEMINI_MAX_ATTEMPTS, instructions: text });
+  if (job) await jobs.forget(key);
+  return job ? { queued: true, id: job.id } : { queued: false };
 }
 const found = (v) => { if (!v) throw new HttpError(409, 'not_allowed'); return v; };
 const route = (fn) => async (req, res) => {
@@ -28,16 +39,90 @@ const route = (fn) => async (req, res) => {
 
 export const admin = Router();
 admin.use(auth(), async (req, _res, next) => { if (!(await repo.isAdmin(req.userId))) throw new HttpError(403, 'forbidden'); next(); });
-admin.get('/overview', route(() => repo.overview()));
+admin.get('/overview', route(async () => ({ ...(await repo.overview()), prompts: await prompts.all() })));
 admin.post('/exams', validate(s.exam), route(({ body }) => repo.saveExam(body)));
+admin.put('/exams/:id/notice', validate(s.byId), express.raw({ type: 'application/pdf', limit: '8mb' }), async (req, res) => {
+  if (!Buffer.isBuffer(req.body) || req.body.subarray(0, 5).toString() !== '%PDF-') throw new HttpError(400, 'invalid_pdf');
+  const filename = String(req.query.name ?? 'edital.pdf').replace(/[^\p{L}\p{N}._ -]/gu, '').slice(0, 120) || 'edital.pdf';
+  found(await repo.saveNotice(req.valid.params.id, filename, req.body));
+  await repo.audit(req.userId, `PUT ${req.path}`);
+  res.json({ ok: true });
+});
+admin.post('/lookups', validate(s.lookup), route(({ body }) => repo.addLookup(body)));
+admin.delete('/lookups', validate(s.lookup), route(({ body }) => repo.removeLookup(body)));
+admin.post('/topics/:id/questions', validate(s.newQuestion), route(async ({ params, body }) => found(await repo.addQuestion(params.id, body))));
+const cities = new Map(); // nomes oficiais do IBGE, guardados em memória
+admin.get('/cities/:uf', async (req, res) => {
+  const uf = req.params.uf.toUpperCase();
+  if (!/^[A-Z]{2}$/.test(uf)) throw new HttpError(400, 'bad_request');
+  if (!cities.has(uf)) {
+    const out = await fetch(`https://servicodados.ibge.gov.br/api/v1/localidades/estados/${uf}/municipios?orderBy=nome`, { signal: AbortSignal.timeout(8000) });
+    const names = out.ok ? (await out.json()).map((c) => c.nome) : [];
+    if (!names.length) return res.status(502).json({ error: 'unavailable' });
+    cities.set(uf, names);
+  }
+  res.json(cities.get(uf));
+});
 admin.post('/roles', validate(s.role), route(({ body }) => repo.saveRole(body)));
 admin.post('/topics', validate(s.topic), route(({ body }) => repo.saveTopic(body)));
-admin.get('/topics/:id', validate(s.byId), route(async ({ params }) => found(await repo.topic(params.id))));
+admin.get('/topics/:id', validate(s.byId), route(async ({ params }) => {
+  const topic = found(await repo.topic(params.id));
+  const prompt = await prompts.forTopic(params.id);
+  return { ...topic, sources: await prompts.sources(params.id), instructions: prompt?.instructions ?? DEFAULT_PROMPT, color: prompt?.color, format: FORMAT, defaultPrompt: DEFAULT_PROMPT };
+}));
 admin.put('/topics/:id', validate(s.review), route(async ({ params, body }) => found(await repo.reviewTopic(params.id, body))));
 admin.put('/questions/:id', validate(s.question), route(async ({ params, body }) => found(await repo.editQuestion(params.id, body))));
 admin.delete('/questions/:id', validate(s.byId), route(async ({ params }) => found(await repo.deleteQuestion(params.id))));
 admin.post('/jobs', validate(s.job), route(({ body }) => enqueueTopic(body)));
 admin.post('/jobs/:id/retry', validate(s.byId), route(async ({ params }) => found(await repo.retryJob(params.id))));
+admin.post('/jobs/:id/run', validate(s.byId), async (req, res) => {
+  if (!env.GEMINI_API_KEY) return res.status(400).json({ error: 'gemini_missing' });
+  const { id } = req.valid.params;
+  await repo.retryJob(id); // quem falhou volta para a fila antes de rodar
+  const run = createWorker({ repo: { ...jobs, claim: () => jobs.claim(10, id) }, model: env.GEMINI_MODEL, intervalMs: env.GEMINI_MIN_INTERVAL_MS,
+    log: req.log, generate: createGemini({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL }) });
+  let result;
+  try { result = await run(Date.now() + 30_000); } catch (err) {
+    req.log.error({ err }, 'geração manual falhou');
+    return res.status(400).json({ error: 'gemini_config' });
+  }
+  await repo.audit(req.userId, `POST ${req.path}`);
+  res.json({ result });
+});
+admin.post('/topics/:id/files', validate(s.newFile), route(async ({ params, body }) => {
+  const youtubeId = body.youtube ? /(?:youtu\.be\/|[?&]v=|\/(?:embed|shorts|live)\/)([\w-]{11})/.exec(body.youtube)?.[1] : null;
+  if (body.youtube && !youtubeId) throw new HttpError(400, 'invalid_youtube');
+  if (!youtubeId && !r2Origin && body.size > 8 * 1024 * 1024) throw new HttpError(400, 'storage_missing');
+  const storageKey = !youtubeId && r2Origin ? `aulas/${params.id}/${randomUUID()}` : null;
+  const file = found(await files.create({ topicId: params.id, title: body.title, mime: youtubeId ? 'video/youtube' : body.mime, storageKey, youtubeId }));
+  return { id: file.id, uploadUrl: storageKey && r2Url('PUT', storageKey, 3600), direct: Boolean(storageKey) };
+}));
+admin.put('/files/:id/data', validate(s.byId), express.raw({ type: () => true, limit: '8mb' }), async (req, res) => {
+  found(Buffer.isBuffer(req.body) && (await files.setData(req.valid.params.id, req.get('content-type'), req.body)));
+  res.json({ ok: true });
+});
+admin.delete('/files/:id', validate(s.byId), route(async ({ params }) => {
+  const file = found(await files.remove(params.id));
+  if (file.storage_key && r2Origin) await fetch(r2Url('DELETE', file.storage_key, 60), { method: 'DELETE' }).catch(() => {});
+  return { ok: true };
+}));
+admin.put('/prompts', validate(s.prompt), route(({ body }) => prompts.save(body)));
+admin.delete('/prompts', validate(s.promptKey), route(({ body }) => prompts.remove(body.discipline)));
+admin.post('/topics/:id/sources', validate(s.newSource), route(async ({ params, body: { title, url, text } }) => {
+  const content = url ? await readLink(url) : text ? { mime: 'text/plain', data: Buffer.from(text) } : { mime: 'application/pdf' };
+  return found(await prompts.addSource(params.id, { title, url, ...content }));
+}));
+admin.put('/sources/:id/data', validate(s.byId), express.raw({ type: 'application/pdf', limit: '8mb' }), async (req, res) => {
+  if (!Buffer.isBuffer(req.body) || req.body.subarray(0, 5).toString() !== '%PDF-') throw new HttpError(400, 'invalid_pdf');
+  found(await prompts.setPdf(req.valid.params.id, req.body));
+  res.json({ ok: true });
+});
+admin.get('/sources/:id', validate(s.byId), async (req, res) => {
+  const file = await prompts.source(req.valid.params.id);
+  if (!file?.data) throw new HttpError(404, 'not_found');
+  res.set('Cache-Control', 'no-store').type(file.mime === 'text/plain' ? 'text/plain; charset=utf-8' : file.mime).send(file.data);
+});
+admin.delete('/sources/:id', validate(s.byId), route(async ({ params }) => found(await prompts.removeSource(params.id))));
 admin.get('/users', validate(s.search), route(({ query }) => repo.users(query.q)));
 admin.post('/users/:id/block', validate(s.block), route(async ({ params, body }) => found(await repo.block(params.id, body.blocked))));
 admin.post('/users/:id/access', validate(s.access), route(async ({ params, body }) => found(await repo.setAccess(params.id, body.roleId, body.active))));

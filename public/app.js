@@ -1,8 +1,5 @@
+import { h, md } from '/md.js';
 const main = document.querySelector('main');
-const h = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const md = (s) => h(s).split(/\n{2,}/).map((b) => b
-  .replace(/^#{1,3} (.+)$/gm, '<h3>$1</h3>').replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/^- (.+)$/gm, '• $1').replace(/\n/g, '<br>'))
-  .map((b) => `<p>${b}</p>`).join('');
 const MESSAGES = { locked: 'Conteúdo exclusivo para quem adquiriu este cargo.', invalid_credentials: 'E-mail ou senha incorretos.', rate_limited: 'Muitas tentativas. Aguarde um pouco.', validation_error: 'Confira os dados (senha com 8+ caracteres).', answer_correctly_first: 'Acerte a questão antes de removê-la.', not_found: 'Não encontrado.', already_owned: 'Este e-mail já tem acesso a este cargo. Entre na sua conta.', checkout_in_progress: 'Pedido em andamento. Tente em instantes.', payments_unavailable: 'Pagamento indisponível no momento.', invalid_link: 'Link inválido ou vencido. Peça um novo.', recent_link_required: 'Para mudar a senha, saia e entre de novo por um link de e-mail.' };
 
 async function api(path, method = 'GET', body) {
@@ -40,8 +37,18 @@ function questionCard(q, roleId, inBook = false) {
   return el;
 }
 
+const player = (f) => (f.youtube_id
+  ? `<iframe src="https://www.youtube-nocookie.com/embed/${h(f.youtube_id)}" title="${h(f.title)}" referrerpolicy="strict-origin-when-cross-origin" allow="fullscreen" allowfullscreen loading="lazy"></iframe>`
+  : f.mime.startsWith('video') ? `<video controls preload="metadata" src="/api/files/${h(f.id)}"></video>`
+  : f.mime.startsWith('audio') ? `<audio controls preload="none" src="/api/files/${h(f.id)}"></audio>`
+  : `<a class="btn" href="/api/files/${h(f.id)}" target="_blank">Abrir PDF</a>`);
+const materials = (files = []) => [['Vídeos', 'video'], ['Áudios', 'audio'], ['Material em PDF', 'application']].map(([title, type]) => {
+  const found = files.filter((f) => f.mime.startsWith(type));
+  return found.length ? `<h2>${title}</h2>${found.map((f) => `<div class="card"><p><b>${h(f.title)}</b></p>${player(f)}</div>`).join('')}` : '';
+}).join('');
 const money = (c) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-let lastExam = '#/';
+let lastExam = '#/concursos';
+const examCard = (e) => `<a class="card exam" href="#/concurso/${h(e.slug)}"><b>${h(e.title)}</b><span>${h(e.city)}/${h(e.state)}</span></a>`;
 const back = () => `<a class="back" href="${h(lastExam)}">‹ Voltar</a>`;
 async function copy(button, text) {
   try { await navigator.clipboard.writeText(text); button.textContent = 'Código copiado'; }
@@ -84,28 +91,57 @@ const views = {
   },
   async '' () {
     const { data } = await api('/exams');
-    main.innerHTML = `<section class="hero"><h1>Estude o que cai no seu concurso</h1><p>Resumos, questões comentadas e caderno de erros.</p></section>
-      <input type="search" placeholder="Buscar por concurso, cidade ou UF" aria-label="Buscar concurso"><div id="list"></div>`;
+    main.innerHTML = `<section class="hero"><h1>Estude o que cai no concurso da sua cidade</h1><p>Resumos por tópico, questões comentadas e revisão dos seus erros, organizados por cargo.</p>
+        <p><a class="btn" href="#/concursos">Ver concursos</a></p></section>
+      <h2>Como funciona</h2><ol class="grid steps"><li><b>Escolha seu cargo</b>Veja as disciplinas e experimente os tópicos grátis.</li>
+        <li><b>Libere com Pix</b>O link de acesso chega no seu e-mail.</li><li><b>Estude e revise</b>Responda, leia os comentários e refaça o que errou.</li></ol>
+      ${data.length ? `<h2>Concursos disponíveis</h2><div class="grid">${data.slice(0, 4).map(examCard).join('')}</div>` : ''}`;
+  },
+  async concursos() {
+    const { data } = await api('/exams');
+    main.innerHTML = '<h1>Concursos</h1><input type="search" placeholder="Buscar por nome do concurso" aria-label="Buscar concurso"><div class="grid"><select id="uf" aria-label="Estado"></select><select id="city" aria-label="Cidade"></select></div><div id="list" class="grid"></div>';
+    const fill = (id, label, values) => { main.querySelector(id).innerHTML = `<option value="">${label}</option>${[...new Set(values)].sort().map((v) => `<option>${h(v)}</option>`).join('')}`; };
+    const uf = main.querySelector('#uf');
+    const city = main.querySelector('#city');
+    fill('#uf', 'Todos os estados', data.map((e) => e.state));
+    const cities = () => fill('#city', 'Todas as cidades', data.filter((e) => !uf.value || e.state === uf.value).map((e) => e.city));
+    cities();
     const plain = (t) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-    const show = (term = '') => {
-      const found = data.filter((e) => plain(`${e.title} ${e.city} ${e.state}`).includes(plain(term)));
-      main.querySelector('#list').innerHTML = found.map((e) => `<a class="card exam" href="#/concurso/${h(e.slug)}"><b>${h(e.title)}</b><span>${h(e.city)}/${h(e.state)}</span></a>`).join('')
-        || `<p class="card">${data.length ? 'Nenhum concurso encontrado. Tente outro termo.' : 'Nenhum concurso publicado.'}</p>`;
+    const show = () => {
+      const term = main.querySelector('input').value;
+      const found = data.filter((e) => plain(e.title).includes(plain(term)) && (!uf.value || e.state === uf.value) && (!city.value || e.city === city.value));
+      main.querySelector('#list').innerHTML = found.map(examCard).join('') || `<p class="card">${data.length ? 'Nenhum concurso encontrado. Tente outro termo.' : 'Nenhum concurso publicado ainda.'}</p>`;
     };
-    main.querySelector('input').oninput = (e) => show(e.target.value);
+    main.querySelector('input').oninput = show;
+    uf.onchange = () => { cities(); show(); };
+    city.onchange = show;
     show();
+  },
+  async sobre() {
+    main.innerHTML = `<h1>Sobre o Curso Certo</h1><div class="card"><p>O Curso Certo ajuda quem vai prestar concurso municipal a estudar com foco: o conteúdo é organizado por concurso, cargo e disciplina.</p>
+      <p>Cada tópico traz um resumo e questões comentadas. O que você erra vai para o caderno de erros, para revisar depois.</p>
+      <p>Os resumos e as questões são gerados com apoio de inteligência artificial a partir de textos oficiais e revisados antes da publicação. Na dúvida, vale sempre o edital e a lei.</p></div>`;
+  },
+  async contato() {
+    const c = await api('/site');
+    main.innerHTML = `<h1>Contato</h1><p>Dúvidas sobre acesso, pagamento ou conteúdo? Fale com a gente.</p><div class="grid">
+      ${c.email ? `<a class="card exam" href="mailto:${h(c.email)}"><b>E-mail</b><span>${h(c.email)}</span></a>` : ''}
+      ${c.whatsapp ? `<a class="card exam" href="https://wa.me/${h(c.whatsapp)}" target="_blank" rel="noopener"><b>WhatsApp</b><span>+${h(c.whatsapp)}</span></a>` : ''}
+      ${c.email || c.whatsapp ? '' : '<p class="card">Os canais de atendimento serão publicados em breve.</p>'}</div>`;
   },
   async concurso(slug) {
     const { edital, roles } = await api(`/exams/${slug}`);
     lastExam = `#/concurso/${slug}`;
-    main.innerHTML = `<a class="back" href="#/">‹ Concursos</a><h1>${h(edital.title)}</h1><p>${h(edital.city)}/${h(edital.state)} · Banca: ${h(edital.board ?? 'a definir')}
-      ${edital.notice_url?.startsWith('https://') ? ` · <a href="${h(edital.notice_url)}" rel="noopener" target="_blank">Edital oficial</a>` : ''}</p>
+    main.innerHTML = `<a class="back" href="#/concursos">‹ Concursos</a><h1>${h(edital.title)}</h1><p>${h(edital.city)}/${h(edital.state)} · Banca: ${h(edital.board ?? 'a definir')}
+      ${edital.notice_url?.startsWith('https://') ? ` · <a href="${h(edital.notice_url)}" rel="noopener" target="_blank">Edital oficial</a>` : ''}
+      ${edital.has_notice ? ` · <a href="/api/exams/${h(edital.slug)}/edital" download>Baixar edital (PDF)</a>` : ''}</p>
       ${roles.map((r) => `<details class="card"><summary><b>${h(r.title)}</b> <span class="price">${money(r.price_cents)}</span></summary><p><a class="btn" href="#/comprar/${r.id}">Comprar com Pix</a></p>
         ${r.disciplines.map((d) => `<h3>${h(d.discipline)}</h3>${d.topics.map((t) => `<p><a href="#/topico/${t.id}/${r.id}">${h(t.num ?? '')} ${h(t.title)}</a> ${t.is_free_sample ? '<span class="tag">amostra grátis</span>' : '🔒'}</p>`).join('')}`).join('')}</details>`).join('')}`;
   },
   async topico(id, roleId) {
     const t = await api(`/topics/${id}`);
-    main.innerHTML = `${back()}<h1>${h(t.title)}</h1><div class="card">${md(t.summary_md ?? '')}</div><h2>Questões</h2>`;
+    main.innerHTML = `${back()}<h1>${h(t.title)}</h1><div class="card lesson">${md(t.summary_md)}</div>${materials(t.files)}<h2>Questões</h2>`;
+    if (t.color) main.querySelector('.lesson').style.setProperty('--accent', t.color);
     main.append(...t.questions.map((q) => questionCard(q, roleId)));
   },
   async erros() {
@@ -126,7 +162,7 @@ const views = {
   async entrar() {
     const me = await api('/auth/me');
     if (me.authenticated) {
-      main.innerHTML = `<p>Conectado como <b>${h(me.email)}</b>.</p>${me.is_admin ? '<p><a class="btn" href="/admin.html">Abrir painel administrativo</a></p>' : ''}<form class="card"><p>${me.has_password ? 'Trocar' : 'Criar'} senha (opcional)</p><input type="password" minlength="8" required autocomplete="new-password"> <button>Salvar</button><p role="status"></p></form><button id="out">Sair</button>`;
+      main.innerHTML = `<h1>Minha conta</h1><p>Conectado como <b>${h(me.email)}</b>.</p><p><a class="btn" href="#/erros">Abrir meu caderno de erros</a></p>${me.is_admin ? '<p><a class="btn" href="/admin.html">Abrir painel administrativo</a></p>' : ''}<form class="card"><p>${me.has_password ? 'Trocar' : 'Criar'} senha (opcional)</p><input type="password" minlength="8" required autocomplete="new-password"> <button>Salvar</button><p role="status"></p></form><button id="out">Sair</button>`;
       main.querySelector('#out').onclick = async () => { await api('/auth/logout', 'POST', {}); account(false); location.hash = '#/'; };
       main.querySelector('form').onsubmit = async (e) => {
         e.preventDefault();
@@ -163,7 +199,7 @@ const refreshAccount = () => api('/auth/me').then((me) => account(me.authenticat
 
 async function render() {
   const [, name = '', ...args] = location.hash.split('/');
-  const tab = ['entrar', 'link'].includes(name) ? '#/entrar' : name === 'erros' ? '#/erros' : '#/';
+  const tab = ['entrar', 'link'].includes(name) ? '#/entrar' : ['erros'].includes(name) ? '#/entrar' : name === 'concurso' ? '#/concursos' : `#/${name}`;
   document.querySelectorAll('nav a').forEach((a) => a.toggleAttribute('aria-current', a.getAttribute('href') === tab));
   scrollTo(0, 0);
   refreshAccount();

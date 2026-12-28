@@ -3,20 +3,20 @@ const one = async (sql, p, db = pool) => (await db.query(sql, p)).rows[0] ?? nul
 const OWNED = "id = $1 AND status = 'running' AND date_trunc('milliseconds', locked_at) = $2";
 
 export const enqueue = (j) => one(
-  `INSERT INTO generation_jobs (exam_id, role_id, topic_slug, topic_id, source_text, source_hash, cache_key, max_attempts)
-   VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (cache_key) DO UPDATE SET status = 'pending', attempts = 0, next_run_at = now(), last_error = NULL
+  `INSERT INTO generation_jobs (exam_id, role_id, topic_slug, topic_id, source_text, source_hash, cache_key, max_attempts, instructions)
+   VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT (cache_key) DO UPDATE SET status = 'pending', attempts = 0, next_run_at = now(), last_error = NULL
    WHERE generation_jobs.status IN ('failed','done') RETURNING id`,
-  [j.examId, j.roleId, j.topicSlug, j.topicId, j.sourceText, j.sourceHash, j.cacheKey, j.maxAttempts]);
+  [j.examId, j.roleId, j.topicSlug, j.topicId, j.sourceText, j.sourceHash, j.cacheKey, j.maxAttempts, j.instructions]);
 
-export async function claim(staleMinutes = 10) {
+export async function claim(staleMinutes = 10, jobId = null) {
   // worker que morreu conta como tentativa
   await pool.query(`UPDATE generation_jobs SET status = 'failed', attempts = attempts + 1, locked_at = NULL, last_error = 'lock expirado'
     WHERE status = 'running' AND attempts + 1 >= max_attempts AND locked_at < now() - make_interval(mins => $1)`, [staleMinutes]);
   return one(`UPDATE generation_jobs SET attempts = attempts + (status = 'running')::int, status = 'running', locked_at = now(), updated_at = now()
     WHERE id = (SELECT id FROM generation_jobs
-      WHERE (status IN ('pending','retry') AND next_run_at <= now() AND (locked_at IS NULL OR locked_at < now() - make_interval(mins => $1)))
-         OR (status = 'running' AND locked_at < now() - make_interval(mins => $1))
-      ORDER BY next_run_at, id FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING *`, [staleMinutes]);
+      WHERE ($2::bigint IS NULL OR id = $2) AND ((status IN ('pending','retry') AND next_run_at <= now() AND (locked_at IS NULL OR locked_at < now() - make_interval(mins => $1)))
+         OR (status = 'running' AND locked_at < now() - make_interval(mins => $1)))
+      ORDER BY next_run_at, id FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING *`, [staleMinutes, jobId]);
 }
 
 // Somente dados públicos do edital: nenhuma tabela de usuário entra nesta consulta
@@ -55,3 +55,6 @@ export const save = (job, content) => withTransaction(async (db) => {
   await db.query("UPDATE generation_jobs SET status = 'done', locked_at = NULL, last_error = NULL, updated_at = now() WHERE id = $1", [job.id]);
   return 'done';
 });
+export const sources = async (topicId) => (await pool.query('SELECT title, mime, data FROM lesson_sources WHERE topic_id = $1 AND data IS NOT NULL ORDER BY id', [topicId])).rows;
+// pedido manual repetido deve gerar de novo, não devolver o resultado guardado
+export const forget = (cacheKey) => pool.query('DELETE FROM generated_content WHERE cache_key = $1', [cacheKey]);
