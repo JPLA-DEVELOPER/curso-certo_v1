@@ -6,6 +6,7 @@ import { auth } from '../middlewares/auth.js';
 import { validate } from '../middlewares/validate.js';
 import { rateLimit } from '../middlewares/rateLimit.js';
 import { hit } from '../repositories/rateLimitRepository.js';
+import { currentModel } from '../repositories/settingsRepository.js';
 import * as catalog from '../services/catalogService.js';
 import { createGemini } from '../services/geminiClient.js';
 
@@ -74,7 +75,7 @@ summaries.post('/:id/summary/generate', limit, ...KEY, async (req, res) => {
   const { mode } = body.data;
   try {
     if (!env.GEMINI_API_KEY) throw new Error('sem chave');
-    const generate = createGemini({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL });
+    const generate = createGemini({ apiKey: env.GEMINI_API_KEY, model: await currentModel() });
     const out = JSON.parse(await generate({ system: `${BASE} ${MODES[mode]}`, prompt: `${req.lesson.title}\n\n${req.lesson.summary_md}` }));
     return res.json(mode === 'mapa' ? { map: mapShape.parse(out) } : { markdown: z.string().min(1).max(20000).parse(out.resumo) });
   } catch (err) {

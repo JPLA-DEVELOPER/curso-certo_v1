@@ -4,6 +4,7 @@ import { HttpError } from '../config/errors.js';
 import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
 import * as userRepo from '../repositories/userRepository.js';
+import { email } from './emailTemplate.js';
 import { createMailer } from './emailClient.js';
 
 const derive = promisify(scrypt);
@@ -27,11 +28,23 @@ export function createAuthService({
     if (!purchase && (await users.recentTokens(user.id)) >= 3) return; // evita inundar a caixa de alguém
     const token = newToken();
     await users.createToken(tokenHash(token), user.id, minutes);
+    const first = !(await users.findById?.(user.id))?.has_password;
+    const kind = purchase ? {
+      subject: 'Pagamento confirmado: seu curso está liberado', title: 'Seu curso está liberado!',
+      lines: ['Recebemos o seu pagamento. Bons estudos!', first ? 'Entre pelo botão abaixo e crie a sua senha.' : 'Entre pelo botão abaixo.'], button: 'Acessar meu curso',
+    } : first ? {
+      subject: 'Seu primeiro acesso ao Curso Certo', title: 'Boas-vindas ao Curso Certo',
+      lines: ['Este é o seu primeiro acesso. Entre pelo botão abaixo e crie a sua senha.'], button: 'Fazer primeiro acesso',
+    } : {
+      subject: 'Redefinição de senha do Curso Certo', title: 'Vamos criar uma nova senha',
+      lines: ['Recebemos um pedido de recuperação de acesso para esta conta.'], button: 'Redefinir minha senha',
+    };
     await mail({
       to: user.email,
-      subject: purchase ? 'Pagamento confirmado: seu curso está liberado' : 'Seu link de acesso ao Curso Certo',
+      subject: kind.subject,
       // no fragmento (#) o token não aparece em logs de servidor
-      text: `${purchase ? 'Pagamento confirmado! Seu curso já está liberado.\n\nAcesse o curso por este link (vale uma vez, por 24 horas):' : 'Entre por este link (vale uma vez, por 30 minutos):'}\n${publicUrl}/#/link/${token}\n\nSe você não pediu, ignore este e-mail.`,
+      ...email({ ...kind, base: publicUrl, url: `${publicUrl}/#/link/${token}${first ? '' : '/redefinir'}`,
+        note: `O link vale uma vez, por ${purchase ? '24 horas' : '30 minutos'}. Se você não pediu, ignore este e-mail: nada muda na sua conta.` }),
     });
   }
   return {

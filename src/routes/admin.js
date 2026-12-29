@@ -10,13 +10,14 @@ import * as s from '../schemas/adminSchemas.js';
 import { cacheKey } from '../services/generationService.js';
 import { randomUUID } from 'node:crypto';
 import * as landings from '../repositories/landingRepository.js';
-import { landingContent, LANDING_PROMPT } from '../services/landingService.js';
+import { landingContent, LANDING_RULES, LANDING_FORMAT } from '../services/landingService.js';
 import * as pages from '../repositories/pageRepository.js';
 import { pageContent, PAGE_PROMPT } from '../services/examPageService.js';
 import * as files from '../repositories/fileRepository.js';
 import { createGemini } from '../services/geminiClient.js';
 import { r2Origin, r2Url } from '../services/r2.js';
 import * as prompts from '../repositories/promptRepository.js';
+import * as settings from '../repositories/settingsRepository.js';
 import { readLink } from '../services/linkReader.js';
 import { createWorker, DEFAULT_PROMPT, FORMAT, PROMPT_VERSION } from '../services/generationWorkerService.js';
 
@@ -42,9 +43,13 @@ const route = (fn) => async (req, res) => {
   res.set('Cache-Control', 'no-store').json(out);
 };
 
+import { adminRefunds } from './refunds.js';
+
 export const admin = Router();
 admin.use(auth(), (req, _res, next) => { if (!req.isAdmin) throw new HttpError(403, 'forbidden'); next(); });
-admin.get('/overview', route(() => repo.overview()));
+admin.use('/refunds', adminRefunds);
+admin.get('/overview', route(async () => ({ ...(await repo.overview()), ai: { model: await settings.savedModel(), models: s.MODELS, fallback: env.GEMINI_MODEL } })));
+admin.put('/ai-model', validate(s.aiModel), route(({ body }) => settings.saveModel(body.model)));
 admin.post('/exams', validate(s.exam), route(({ body }) => repo.saveExam(body)));
 admin.put('/exams/:id/notice', validate(s.byId), express.raw({ type: 'application/pdf', limit: '8mb' }), async (req, res) => {
   if (!Buffer.isBuffer(req.body) || req.body.subarray(0, 5).toString() !== '%PDF-') throw new HttpError(400, 'invalid_pdf');
@@ -84,8 +89,9 @@ admin.post('/jobs/:id/run', validate(s.byId), async (req, res) => {
   if (!env.GEMINI_API_KEY) return res.status(400).json({ error: 'gemini_missing' });
   const { id } = req.valid.params;
   await repo.retryJob(id); // quem falhou volta para a fila antes de rodar
-  const run = createWorker({ repo: { ...jobs, claim: () => jobs.claim(10, id) }, model: env.GEMINI_MODEL, intervalMs: env.GEMINI_MIN_INTERVAL_MS,
-    log: req.log, generate: createGemini({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL }) });
+  const model = await settings.currentModel();
+  const run = createWorker({ repo: { ...jobs, claim: () => jobs.claim(10, id) }, model, intervalMs: env.GEMINI_MIN_INTERVAL_MS,
+    log: req.log, generate: createGemini({ apiKey: env.GEMINI_API_KEY, model }) });
   let result;
   try { result = await run(Date.now() + 30_000); } catch (err) {
     req.log.error({ err }, 'geração manual falhou');
@@ -158,7 +164,7 @@ admin.post('/exams/:id/page/generate', validate(s.byId), async (req, res) => {
   const file = await pages.notice(id);
   if (!file) return res.status(400).json({ error: 'no_notice' });
   try {
-    const generate = createGemini({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL });
+    const generate = createGemini({ apiKey: env.GEMINI_API_KEY, model: await settings.currentModel() });
     const out = await generate({ system: PAGE_PROMPT, prompt: `Cargos: ${JSON.stringify(await pages.roles(id))}`,
       files: [{ inlineData: { mimeType: 'application/pdf', data: file.data.toString('base64') } }] });
     await pages.save(id, pageContent.parse(JSON.parse(out)), false); // nasce como rascunho
@@ -175,6 +181,15 @@ admin.put('/exams/:id/image', validate(s.byId), express.raw({ type: ['image/png'
   res.json({ ok: true });
 });
 admin.delete('/exams/:id/image', validate(s.byId), route(async ({ params }) => found(await pages.removeImage(params.id))));
+admin.get('/roles/:id/prompt', validate(s.byId), route(async ({ params }) => { const saved = await landings.prompt(params.id); return { instructions: saved ?? LANDING_RULES, custom: saved !== null }; }));
+admin.put('/roles/:id/prompt', validate(s.byId), async (req, res) => {
+  const text = String(req.body?.instructions ?? '').trim();
+  if (!text || text.length > 10000) throw new HttpError(400, 'validation_error');
+  found(await landings.savePrompt(req.valid.params.id, text));
+  await repo.audit(req.userId, `PUT ${req.path}`);
+  res.json({ ok: true });
+});
+admin.delete('/roles/:id/prompt', validate(s.byId), route(async ({ params }) => { await landings.removePrompt(params.id); return { ok: true }; }));
 admin.get('/roles/:id/page', validate(s.byId), route(async ({ params }) => found(await landings.role(params.id))));
 admin.put('/roles/:id/page', validate(s.byId), async (req, res) => {
   const content = landingContent.safeParse(req.body?.content);
@@ -188,8 +203,8 @@ admin.post('/roles/:id/page/generate', validate(s.byId), async (req, res) => {
   if (!env.GEMINI_API_KEY) return res.status(400).json({ error: 'gemini_missing' });
   const role = found(await landings.role(req.valid.params.id));
   try {
-    const generate = createGemini({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL });
-    const out = await generate({ system: LANDING_PROMPT, prompt: JSON.stringify({ cargo: role.title, concurso: role.exam, cidade: role.city, uf: role.state,
+    const generate = createGemini({ apiKey: env.GEMINI_API_KEY, model: await settings.currentModel() });
+    const out = await generate({ system: `${(await landings.prompt(role.id)) ?? LANDING_RULES}\n${LANDING_FORMAT}`, prompt: JSON.stringify({ cargo: role.title, concurso: role.exam, cidade: role.city, uf: role.state,
       disciplinas: (await landings.lessons(role.id)).map((l) => l.discipline), recursos: ['resumos por tópico', 'questões comentadas', 'caderno de erros'] }) });
     await landings.save(role.id, landingContent.parse(JSON.parse(out)), false);
   } catch (err) {

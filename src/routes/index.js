@@ -18,6 +18,7 @@ import { landing } from './landing.js';
 import { listExams } from '../schemas/examSchemas.js';
 import { summaries } from './summaries.js';
 import { admin } from './admin.js';
+import { refunds } from './refunds.js';
 import * as s from '../schemas/apiSchemas.js';
 import * as checkout from '../controllers/checkoutController.js';
 import { payments } from '../services/paymentService.js';
@@ -69,6 +70,7 @@ router.put('/api/my/syllabus/:id', auth(), validate(s.syllabusMarks), async (req
   if (!(await marks.save(req.userId, req.valid.params.id, req.valid.body.marks))) throw new HttpError(404, 'not_found');
   res.json({ ok: true });
 });
+router.use('/api/my/refunds', refunds);
 router.get('/api/my/courses', auth(), student.list);
 router.get('/api/my/courses/:id', auth(), validate(s.byId), student.detail);
 router.get('/api/my/courses/:id/errors', auth(), validate(s.byId), student.questions('erros'));

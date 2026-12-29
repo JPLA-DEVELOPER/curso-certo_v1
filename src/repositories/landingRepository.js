@@ -11,3 +11,7 @@ export const lessons = (roleId) => rows(`SELECT t.discipline, COUNT(*)::int AS t
 export const save = (id, content, published) => first(`INSERT INTO role_pages (role_id, content, published) SELECT id, $2, $3 FROM roles WHERE id = $1
   ON CONFLICT (role_id) DO UPDATE SET content = $2, published = $3 RETURNING role_id`, [id, JSON.stringify(content), published]);
 export const remove = (id) => first('DELETE FROM role_pages WHERE role_id = $1 RETURNING role_id', [id]);
+export const prompt = async (id) => (await first('SELECT instructions FROM landing_prompts WHERE role_id = $1', [id]))?.instructions ?? null;
+export const savePrompt = (id, text) => first(`INSERT INTO landing_prompts (role_id, instructions) SELECT id, $2 FROM roles WHERE id = $1
+  ON CONFLICT (role_id) DO UPDATE SET instructions = $2 RETURNING role_id`, [id, text]);
+export const removePrompt = (id) => rows('DELETE FROM landing_prompts WHERE role_id = $1', [id]);

@@ -1,3 +1,5 @@
+import { pool } from '../db/pool.js';
+import { owns } from '../repositories/paymentRepository.js';
 import { accounts } from '../services/authService.js';
 import { readToken } from '../middlewares/auth.js';
 import { isAdmin } from '../repositories/adminRepository.js';
@@ -16,13 +18,16 @@ export async function landing(req, res) {
   const c = role.content;
   const lessons = await repo.lessons(role.id);
   const image = role.has_image ? `/api/exams/${h(role.slug)}/image` : '/icon-512.png';
+  const sid = readToken(req);
+  const viewer = sid ? await accounts.userOf(sid) : null;
+  const owned = viewer ? await owns(viewer, role.id, pool) : null;
   const price = (role.price_cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
-  const buy = lessons.length ? `<a class="btn" href="/#/comprar/${role.id}">Quero começar por ${price}</a>` : '<p><b>Curso em preparação.</b></p>';
+  const buy = owned ? `<a class="btn" href="/#/curso/${role.id}">Acessar meu curso</a>` : lessons.length ? `<a class="btn" href="/#/comprar/${role.id}">Quero começar por ${price}</a>` : '<p><b>Curso em preparação.</b></p>';
   res.set('Cache-Control', 'no-store').type('html').send(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${h(c.headline)} | Curso Certo</title><meta name="description" content="${h(c.subheadline)}">
 <meta property="og:title" content="${h(c.headline)}"><meta property="og:description" content="${h(c.subheadline)}"><meta property="og:image" content="${h(env.PUBLIC_URL ?? '')}${image}">
-<link rel="icon" href="/icon-192.png"><link rel="stylesheet" href="/styles.css"></head><body>
-<header><div><a class="brand" href="/"><img src="/logo.png" alt="" height="30">Curso Certo</a>${lessons.length ? `<a class="btn" href="/#/comprar/${role.id}">Comprar</a>` : ''}</div></header>
+<link rel="icon" href="/icon-192.png"><link rel="stylesheet" href="/styles.css"></head><body${owned ? ' class="owned"' : ''}>
+<header><div><a class="brand" href="/"><img src="/logo.png" alt="" height="30">Curso Certo</a>${lessons.length && !owned ? `<a class="btn" href="/#/comprar/${role.id}">Comprar</a>` : ''}</div></header>
 <main>${preview ? '<p class="card"><b>Prévia do administrador</b></p>' : ''}
 <section class="hero"><p>${h(role.exam)} · ${h(role.city)}/${h(role.state)}</p><h1>${h(c.headline)}</h1><p>${h(c.subheadline)}</p>${buy}</section>
 ${role.has_image ? `<img class="banner" src="${image}" alt="">` : ''}
@@ -31,5 +36,5 @@ ${lessons.length ? `<h2>Aulas para ${h(role.title)}</h2><div class="grid facts">
 <div class="buy"><div><b>${h(role.title)}</b><span>${price}</span>${role.until ? `Acesso até ${h(role.until)}` : ''}</div>${buy}</div>
 ${c.faq.length ? `<h2>Dúvidas frequentes</h2>${c.faq.map((f) => `<details class="card"><summary><b>${h(f.q)}</b></summary><p>${h(f.a)}</p></details>`).join('')}` : ''}
 <p><a href="/#/concurso/${h(role.slug)}">Ver o edital verticalizado</a> · <a href="/#/privacidade">Política de privacidade</a></p>
-<p>Material de apoio ao estudo. Não substitui o edital e não garante aprovação.</p></main></body></html>`);
+<p>© ${new Date().getFullYear()} Curso Certo. Todos os direitos reservados.</p></main></body></html>`);
 }

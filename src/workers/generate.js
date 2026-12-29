@@ -4,14 +4,16 @@ import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
 import { pool } from '../db/pool.js';
 import * as repo from '../repositories/generationJobRepository.js';
+import { currentModel } from '../repositories/settingsRepository.js';
 import { createGemini } from '../services/geminiClient.js';
 import { createWorker } from '../services/generationWorkerService.js';
 
 const { values } = parseArgs({ options: { max: { type: 'string', default: '5' }, budget: { type: 'string', default: '240' } } });
 try {
   if (!env.GEMINI_API_KEY) throw new Error('GEMINI_API_KEY ausente');
-  const run = createWorker({ repo, model: env.GEMINI_MODEL, intervalMs: env.GEMINI_MIN_INTERVAL_MS, log: logger,
-    generate: createGemini({ apiKey: env.GEMINI_API_KEY, model: env.GEMINI_MODEL }) });
+  const model = await currentModel();
+  const run = createWorker({ repo, model, intervalMs: env.GEMINI_MIN_INTERVAL_MS, log: logger,
+    generate: createGemini({ apiKey: env.GEMINI_API_KEY, model }) });
   const deadline = Date.now() + Number(values.budget) * 1000;
   for (let i = 0; i < Number(values.max) && Date.now() < deadline; i++) {
     if (['empty', 'gated', 'quota'].includes(await run(deadline))) break;
