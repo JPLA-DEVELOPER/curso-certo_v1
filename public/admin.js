@@ -152,6 +152,21 @@ const views = {
         .map(([label, value]) => el('div', { className: 'card' }, el('small', { textContent: label }), el('br'), el('b', { textContent: value })))), bars('Receita dos últimos 30 dias', sales), bars('Cargos mais vendidos', top)));
     return [box];
   },
+  Reembolsos() {
+    const box = el('div', {}, el('p', { className: 'wait', textContent: 'Carregando os pedidos…' }));
+    const when = (v) => new Date(v).toLocaleString('pt-BR');
+    api('/refunds').then(({ requests }) => box.replaceChildren(
+      hint('Faça primeiro o estorno no painel do Mercado Pago, usando o número do pagamento. Depois confirme aqui: o acesso do aluno será encerrado.'),
+      ...(requests.length ? requests.map((r) => {
+        const done = r.resolved_at || r.status === 'refunded';
+        return el('section', { className: 'card' }, el('h2', { textContent: `Nº ${r.id} · ${done ? 'Estornado' : 'Pendente'}` }),
+          ...[`${r.name ? `${r.name} · ` : ''}${r.email}`, `${r.exam} · ${r.role} · ${brl(r.amount_cents)}`, `Pagamento: ${r.mp_payment_id ?? '—'}`, `Comprou em ${when(r.paid_at)} · pediu em ${when(r.created_at)}`,
+            `Motivo: ${r.reason || 'não informado'}`, `Relato: ${r.details || '—'}`, `O que faria ficar: ${r.improvement || '—'}`].map((textContent) => el('p', { textContent })),
+          ...(done ? [] : [confirmed('Confirmar estorno feito', `O valor de ${r.email} já foi devolvido no Mercado Pago?`, async () => { await api(`/refunds/${r.id}/done`, 'POST', {}); show(); say('Reembolso concluído.'); }, 'Salvando…')]));
+      }) : [hint('Nenhum pedido de reembolso.')])))
+      .catch((err) => box.replaceChildren(hint(err.message)));
+    return [box];
+  },
   Concursos(e = {}) {
     const file = el('input', { type: 'file', accept: 'application/pdf' });
     const photo = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp' });
@@ -273,7 +288,9 @@ const views = {
       list('Modelos salvos', data.prompts.map((x) => [x.discipline, button('Editar', () => show(x)), confirmed('Excluir', `Excluir o modelo de "${x.discipline}"?`, () => save('/prompts', { discipline: x.discipline }, 'DELETE'))]))];
   },
   'Gerações por IA'() {
-    return [hint('Acompanhe os pedidos de texto feitos à IA.'), list('Pedidos de geração', data.jobs.map((j) => [`${topicName(j.topic_id)} · ${JOB[j.status] ?? j.status} · ${j.attempts} tentativa(s) ${j.last_error ?? ''}`,
+    const f = form([['model', 'Modelo do Gemini', [['', `Padrão do servidor (${data.ai.fallback})`], ...data.ai.models.map((m) => [m, m])], data.ai.model,
+      { help: 'Vale para as próximas gerações: aulas, páginas do concurso e do cargo e resumos dos alunos.' }]], 'Salvar modelo', (d) => save('/ai-model', d, 'PUT'));
+    return [hint('Escolha o modelo da IA e acompanhe os pedidos de texto.'), f, list('Pedidos de geração', data.jobs.map((j) => [`${topicName(j.topic_id)} · ${JOB[j.status] ?? j.status} · ${j.attempts} tentativa(s) ${j.last_error ?? ''}`,
       ...(['pending', 'failed', 'retry'].includes(j.status) ? [button('Gerar agora', () => generate(j.id), 'ghost', 'Gerando…')] : []),
       button('Abrir aula', () => review(j.topic_id), 'ghost', 'Abrindo…'),
       ...(j.status === 'running' ? [] : [confirmed('Excluir', 'Excluir este pedido de geração?', () => save(`/jobs/${j.id}`, undefined, 'DELETE'))])]))];
@@ -504,6 +521,13 @@ async function pageEditor(id, auto = false) {
         preview.scrollIntoView();
       }), confirmed('Excluir página', 'Excluir a página deste concurso?', async () => { await api(`/exams/${id}/page`, 'DELETE'); await home(); say('Página excluída.'); })] : [])),
     f, preview);
+  const saved = await api(`/roles/${id}/prompt`);
+  const area = el('textarea', { rows: 8, maxLength: 10000, value: saved.instructions });
+  area.setAttribute('aria-label', 'Prompt da página de vendas');
+  main.append(el('section', { className: 'card' }, el('h2', { textContent: 'Prompt da página de vendas' }),
+    hint(saved.custom ? 'Este curso usa um prompt próprio.' : 'Este curso usa o prompt padrão. Edite e salve para personalizar.'), area,
+    button('Salvar prompt', async () => { await api(`/roles/${id}/prompt`, 'PUT', { instructions: area.value }); say('Prompt salvo.'); }, '', 'Salvando…'),
+    ...(saved.custom ? [confirmed('Excluir prompt', 'Excluir o prompt próprio e voltar ao padrão?', async () => { await api(`/roles/${id}/prompt`, 'DELETE'); area.value = (await api(`/roles/${id}/prompt`)).instructions; say('Prompt excluído. Vale o padrão.'); })] : [])));
   scrollTo(0, 0);
   if (auto) await run();
 }

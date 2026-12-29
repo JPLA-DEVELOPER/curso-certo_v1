@@ -1,3 +1,4 @@
+import { ic } from '/icons.js';
 // Resumo do aluno: recortes da aula, alternância aula/resumo, IA, editor e exclusão
 import { h, md } from '/md.js';
 import { toast, busy, ask } from '/ui.js';
@@ -51,10 +52,10 @@ export async function mountSummary(main, id, api, color, upload) {
   if (!lessonView.isConnected) return;
   const view = Object.assign(document.createElement('section'), { hidden: true, className: 'summary' });
   view.innerHTML = `<div class="split"><h2>Meu resumo</h2><small class="muted" id="state" role="status"></small></div>
-    <div class="tools"><button data-a="edit">Editar</button><button class="ghost" data-a="ai">✨ Gerar com IA</button><button class="ghost" data-a="print">Imprimir</button><button class="ghost danger-text" data-a="del">Excluir</button></div>`;
-  const float = Object.assign(document.createElement('button'), { type: 'button', className: 'float', textContent: '📝 Ver resumo' });
+    <div class="tools"><button data-a="edit">${ic('pencil')} Editar</button><button class="ghost" data-a="ai">${ic('sparkles')} Gerar com IA</button><button class="ghost" data-a="print">${ic('printer')} Imprimir</button><button class="ghost danger-text" data-a="del">${ic('trash-2')} Excluir</button></div>`;
+  const float = Object.assign(document.createElement('button'), { type: 'button', className: 'float', innerHTML: `${ic('notebook-pen')} Ver resumo` });
   const bar = Object.assign(document.createElement('div'), { className: 'selbar', hidden: true });
-  bar.innerHTML = '<button type="button" data-f="1" title="Adicionar ao resumo com a formatação da aula" aria-label="Adicionar com formatação">🎨</button><button type="button" data-f="" title="Adicionar ao resumo só o texto" aria-label="Adicionar só o texto">🔤</button>';
+  bar.innerHTML = `<button type="button" data-f="1" title="Adicionar ao resumo com a formatação da aula" aria-label="Adicionar com formatação">${ic('paintbrush')}</button><button type="button" data-f="" title="Adicionar ao resumo só o texto" aria-label="Adicionar só o texto">${ic('type')}</button>`;
   main.append(view, float, bar);
   const state = view.querySelector('#state');
   const del = view.querySelector('[data-a=del]');
@@ -80,7 +81,7 @@ export async function mountSummary(main, id, api, color, upload) {
   const edit = view.querySelector('[data-a=edit]');
   const setEditing = async (on) => {
     if (on === editor.editing) return;
-    edit.textContent = on ? '✓ Concluir edição' : 'Editar';
+    edit.innerHTML = on ? `${ic('check')} Concluir edição` : `${ic('pencil')} Editar`;
     main.classList.toggle('wide', on);
     if (on) return editor.start();
     if (await editor.stop()) toast('Resumo salvo.', 'ok');
@@ -95,7 +96,7 @@ export async function mountSummary(main, id, api, color, upload) {
     view.hidden = !toSummary;
     bar.hidden = true;
     main.classList.toggle('wide', toSummary && editor.editing);
-    float.textContent = toSummary ? '📖 Voltar à aula' : '📝 Ver resumo';
+    float.innerHTML = toSummary ? `${ic('book-open')} Voltar à aula` : `${ic('notebook-pen')} Ver resumo`;
     if (toSummary) editor.refresh(); else editor.flush();
     scrollTo(0, at[toSummary ? 'sum' : 'lesson']);
   };

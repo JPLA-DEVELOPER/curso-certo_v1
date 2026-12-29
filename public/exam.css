@@ -55,3 +55,4 @@ main .xcompare button.linkbtn,.xcompare button.linkbtn{background:none;border:0;
   .xhero{background:#fff;color:var(--ink);box-shadow:none}.xhero>img{display:none}.xchips span,.xstats div{background:none;border:1px solid var(--line)}.xstats b{color:var(--ink)}
   .xdisc{break-inside:auto}
 }
+.xhero>img{height:auto;max-height:none;object-fit:contain}

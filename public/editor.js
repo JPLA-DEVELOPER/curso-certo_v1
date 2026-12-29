@@ -1,3 +1,4 @@
+import { ic } from '/icons.js';
 // Editor do resumo: texto formatado + elementos soltos (caixas, formas, imagens, desenhos)
 import { h } from '/md.js';
 import { toast } from '/ui.js';
@@ -772,16 +773,16 @@ export function createEditor({ host, content, accent, onSave, upload, imageUrl }
   function writeRow() {
     inTable = Boolean(closest('td,th'));
     return [
+      inTable ? group(btn('table', '+ Linha', 'Inserir linha', { arg: 'row+' }), btn('table', '− Linha', 'Excluir linha', { arg: 'row-' }), btn('table', '+ Coluna', 'Inserir coluna', { arg: 'col+' }), btn('table', '− Coluna', 'Excluir coluna', { arg: 'col-' })) : '',
+      swatches('hilite', MARK, '', 'Grifar', btn('hilite', ic('eraser'), 'Tirar o grifo', { arg: 'transparent' })),
+      group(btn('cmd', '<b>N</b>', 'Negrito (Ctrl+B)', { arg: 'bold' }), btn('cmd', '<i>I</i>', 'Itálico (Ctrl+I)', { arg: 'italic' }), btn('cmd', '<u>S</u>', 'Sublinhado (Ctrl+U)', { arg: 'underline' }), btn('cmd', '<s>T</s>', 'Riscado', { arg: 'strikeThrough' })),
+      swatches('fore', INK.slice(0, 6), '', 'Cor'),
       group(picker('block', 'Estilo do parágrafo', [['', 'Estilo…'], ['P', 'Texto normal'], ['H3', 'Título'], ['H4', 'Subtítulo']], ''),
         picker('font', 'Fonte', [['-', 'Fonte…'], ...fontOptions], '-'),
         picker('fontSize', 'Tamanho', [['', 'Tamanho…'], [2, 'Pequeno'], [3, 'Normal'], [4, 'Médio'], [5, 'Grande'], [6, 'Enorme']], '')),
-      group(btn('cmd', '<b>N</b>', 'Negrito (Ctrl+B)', { arg: 'bold' }), btn('cmd', '<i>I</i>', 'Itálico (Ctrl+I)', { arg: 'italic' }), btn('cmd', '<u>S</u>', 'Sublinhado (Ctrl+U)', { arg: 'underline' }), btn('cmd', '<s>T</s>', 'Riscado', { arg: 'strikeThrough' })),
-      swatches('hilite', MARK, '', 'Grifar', btn('hilite', '⌫', 'Tirar o grifo', { arg: 'transparent' })),
-      swatches('fore', INK.slice(0, 6), '', 'Cor'),
-      group(btn('cmd', '<span class="al l"></span>', 'Alinhar à esquerda', { arg: 'justifyLeft' }), btn('cmd', '<span class="al c"></span>', 'Centralizar', { arg: 'justifyCenter' }), btn('cmd', '<span class="al r"></span>', 'Alinhar à direita', { arg: 'justifyRight' }), btn('cmd', '<span class="al j"></span>', 'Justificar', { arg: 'justifyFull' })),
-      group(btn('cmd', '• Lista', 'Lista com marcadores', { arg: 'insertUnorderedList' }), btn('cmd', '1. Lista', 'Lista numerada', { arg: 'insertOrderedList' }), btn('cmd', '⇥', 'Aumentar recuo', { arg: 'indent' }), btn('cmd', '⇤', 'Diminuir recuo', { arg: 'outdent' })),
-      group(btn('block-up', '⬆ Bloco', 'Mover o parágrafo ou quadro para cima'), btn('block-down', '⬇ Bloco', 'Mover o parágrafo ou quadro para baixo'), btn('cmd', 'Limpar', 'Limpar formatação', { arg: 'removeFormat' })),
-      inTable ? group(btn('table', '+ Linha', 'Inserir linha', { arg: 'row+' }), btn('table', '− Linha', 'Excluir linha', { arg: 'row-' }), btn('table', '+ Coluna', 'Inserir coluna', { arg: 'col+' }), btn('table', '− Coluna', 'Excluir coluna', { arg: 'col-' })) : '',
+      group(btn('cmd', ic('list'), 'Lista com marcadores', { arg: 'insertUnorderedList' }), btn('cmd', ic('list-ordered'), 'Lista numerada', { arg: 'insertOrderedList' }), btn('cmd', ic('indent-increase'), 'Aumentar recuo', { arg: 'indent' }), btn('cmd', ic('indent-decrease'), 'Diminuir recuo', { arg: 'outdent' })),
+      group(btn('cmd', ic('align-left'), 'Alinhar à esquerda', { arg: 'justifyLeft' }), btn('cmd', ic('align-center'), 'Centralizar', { arg: 'justifyCenter' }), btn('cmd', ic('align-right'), 'Alinhar à direita', { arg: 'justifyRight' }), btn('cmd', ic('align-justify'), 'Justificar', { arg: 'justifyFull' })),
+      group(btn('block-up', ic('arrow-up') + ' Bloco', 'Mover o parágrafo ou quadro para cima'), btn('block-down', ic('arrow-down') + ' Bloco', 'Mover o parágrafo ou quadro para baixo'), btn('cmd', ic('remove-formatting'), 'Limpar formatação', { arg: 'removeFormat' })),
     ].join('');
   }
   function itemRow(list) {
@@ -790,23 +791,23 @@ export function createEditor({ host, content, accent, onSave, upload, imageUrl }
     const t = texts[0];
     const lines = list.find((x) => x.t === 'shape' || x.t === 'ink');
     const locked = list.every((x) => x.lock);
-    if (locked) return group(btn('lock', '🔓 Destravar', 'Destravar', { on: true }), btn('order', 'Para frente', 'Trazer para frente', { arg: 'front' }), btn('order', 'Para trás', 'Enviar para trás', { arg: 'back' }));
+    if (locked) return group(btn('lock', ic('lock-open') + ' Destravar', 'Destravar', { on: true }), btn('order', 'Para frente', 'Trazer para frente', { arg: 'front' }), btn('order', 'Para trás', 'Enviar para trás', { arg: 'back' }));
     return [
-      t ? group(btn('type', '⌨ Digitar', 'Editar o texto da caixa'), picker('itemFont', 'Fonte', fontOptions, t.font), picker('itemSize', 'Tamanho', [...new Set([...SIZES, t.size])].sort((a, b) => a - b).map((v) => [v, `${v}`]), t.size),
+      t ? group(btn('type', ic('keyboard') + ' Digitar', 'Editar o texto da caixa'), picker('itemFont', 'Fonte', fontOptions, t.font), picker('itemSize', 'Tamanho', [...new Set([...SIZES, t.size])].sort((a, b) => a - b).map((v) => [v, `${v}`]), t.size),
         btn('flag', '<b>N</b>', 'Negrito', { arg: 'bold', on: t.bold }), btn('flag', '<i>I</i>', 'Itálico', { arg: 'italic', on: t.italic }), btn('flag', '<u>S</u>', 'Sublinhado', { arg: 'underline', on: t.underline }), btn('flag', '<s>T</s>', 'Riscado', { arg: 'strike', on: t.strike }),
-        ...['left', 'center', 'right', 'justify'].map((v) => btn('textAlign', `<span class="al ${v[0]}"></span>`, { left: 'Texto à esquerda', center: 'Texto centralizado', right: 'Texto à direita', justify: 'Texto justificado' }[v], { arg: v, on: t.align === v }))) : '',
+        ...['left', 'center', 'right', 'justify'].map((v) => btn('textAlign', ic(`align-${v}`), { left: 'Texto à esquerda', center: 'Texto centralizado', right: 'Texto à direita', justify: 'Texto justificado' }[v], { arg: v, on: t.align === v }))) : '',
       t || lines ? swatches('itemColor', INK, (t ?? lines).color, t ? 'Cor da letra' : 'Cor do traço') : '',
-      t || list.some((x) => x.t === 'shape') ? swatches('itemFill', FILLS, (t ?? list.find((x) => x.t === 'shape')).fill, 'Fundo', btn('itemFill', '⌀', 'Sem fundo', { arg: '' })) : '',
+      t || list.some((x) => x.t === 'shape') ? swatches('itemFill', FILLS, (t ?? list.find((x) => x.t === 'shape')).fill, 'Fundo', btn('itemFill', ic('ban'), 'Sem fundo', { arg: '' })) : '',
       lines ? group('<small>Espessura</small>', picker('sw', 'Espessura', [...new Set([1, 2, 3, 5, 8, 12, 16, 24, lines.sw])].sort((a, b) => a - b).map((v) => [v, `${v}`]), lines.sw)) : '',
       group('<small>Alinhar</small>', btn('align', '⇤', 'Alinhar à esquerda', { arg: 'left' }), btn('align', '↔', 'Centralizar na horizontal', { arg: 'center' }), btn('align', '⇥', 'Alinhar à direita', { arg: 'right' }),
         btn('align', '⤒', 'Alinhar no topo', { arg: 'top' }), btn('align', '↕', 'Centralizar na vertical', { arg: 'middle' }), btn('align', '⤓', 'Alinhar embaixo', { arg: 'bottom' }),
         list.length > 2 ? btn('distribute', '⋯', 'Distribuir na horizontal', { arg: 'x' }) + btn('distribute', '⋮', 'Distribuir na vertical', { arg: 'y' }) : ''),
       group('<small>Camada</small>', btn('order', 'Frente', 'Trazer para frente', { arg: 'front' }), btn('order', '↑', 'Avançar uma camada', { arg: 'up' }), btn('order', '↓', 'Recuar uma camada', { arg: 'down' }), btn('order', 'Fundo', 'Enviar para trás', { arg: 'back' })),
-      group(btn('turn', '↺ 15°', 'Girar para a esquerda', { arg: -15 }), btn('turn', '↻ 15°', 'Girar para a direita', { arg: 15 }), btn('flip', '⇋', 'Espelhar na horizontal', { arg: 'fx' }), btn('flip', '⥯', 'Espelhar na vertical', { arg: 'fy' })),
+      group(btn('turn', ic('rotate-ccw') + ' 15°', 'Girar para a esquerda', { arg: -15 }), btn('turn', ic('rotate-cw') + ' 15°', 'Girar para a direita', { arg: 15 }), btn('flip', ic('flip-horizontal-2'), 'Espelhar na horizontal', { arg: 'fx' }), btn('flip', ic('flip-vertical-2'), 'Espelhar na vertical', { arg: 'fy' })),
       group('<small>Opacidade</small>', picker('opacity', 'Opacidade', [1, 0.8, 0.6, 0.4, 0.2].map((v) => [v, `${v * 100}%`]), o.o)),
       list.length === 1 ? group(numeric('x', 'X', o.x), numeric('y', 'Y', o.y), numeric('w', 'Larg.', o.w), numeric('h', 'Alt.', o.h), numeric('r', 'Giro', o.r)) : '',
       group(list.length > 1 && !list.every((x) => x.g && x.g === o.g) ? btn('group', 'Agrupar', 'Agrupar (Ctrl+G)') : '', list.some((x) => x.g) ? btn('ungroup', 'Desagrupar', 'Desagrupar') : '',
-        btn('lock', '🔒', 'Travar no lugar'), btn('dup', '⧉ Duplicar', 'Duplicar (Ctrl+D)'), btn('del', '🗑 Excluir', 'Excluir (Delete)', { cls: 'red' })),
+        btn('lock', ic('lock'), 'Travar no lugar'), btn('dup', ic('copy') + ' Duplicar', 'Duplicar (Ctrl+D)'), btn('del', ic('trash-2') + ' Excluir', 'Excluir (Delete)', { cls: 'red' })),
     ].join('');
   }
   function toolRow() {
@@ -834,10 +835,10 @@ export function createEditor({ host, content, accent, onSave, upload, imageUrl }
     const t = (name, icon, label, title) => btn('tool', `<span>${icon}</span><small>${label}</small>`, title, { arg: name, on: tool === name });
     const p = (name, icon, label, title) => btn('panel', `<span>${icon}</span><small>${label}</small>`, title, { arg: name, on: panel === name });
     bar.innerHTML = `<div class="ed-row ed-main">
-      ${group(btn('undo', '<span>↶</span><small>Desfazer</small>', 'Desfazer (Ctrl+Z)'), btn('redo', '<span>↷</span><small>Refazer</small>', 'Refazer (Ctrl+Y)'))}
-      ${group(t('write', '✍️', 'Escrever', 'Escrever e formatar o texto'), t('select', '⬚', 'Mover', 'Selecionar e mover elementos'), t('pen', '✏️', 'Rabiscar', 'Caneta'), t('marker', '🖍️', 'Grifar', 'Marca-texto à mão livre'), t('eraser', '🧽', 'Borracha', 'Apagar desenhos'))}
-      ${group(btn('textbox', '<span>🔤</span><small>Caixa</small>', 'Inserir caixa de texto'), btn('image', '<span>🖼️</span><small>Imagem</small>', 'Inserir imagem'), p('elements', '⭐', 'Elementos', 'Selos, bilhetes, setas e formas'), p('blocks', '🧱', 'Quadros', 'Quadros, tabelas e listas'), p('models', '🧠', 'Modelos', 'Mapa mental, fluxograma e outros'), p('paper', '📄', 'Papel', 'Tipo de papel'))}
-      ${group(btn('zoom', '−', 'Diminuir zoom', { arg: -1 }), btn('zoom', `${Math.round(scale * 100)}%`, 'Ajustar à tela', { arg: 0 }), btn('zoom', '+', 'Aumentar zoom', { arg: 1 }), btn('space', '<span>↧</span><small>+ Espaço</small>', 'Aumentar a folha'))}
+      ${group(t('write', ic('pencil-line'), 'Escrever', 'Escrever e formatar o texto'), t('marker', ic('highlighter'), 'Marca-texto', 'Marca-texto à mão livre'), t('pen', ic('pen-tool'), 'Caneta', 'Rabiscar'), t('eraser', ic('eraser'), 'Borracha', 'Apagar desenhos'))}
+      ${group(btn('undo', `<span>${ic('undo-2')}</span><small>Desfazer</small>`, 'Desfazer (Ctrl+Z)'), btn('redo', `<span>${ic('redo-2')}</span><small>Refazer</small>`, 'Refazer (Ctrl+Y)'), t('select', ic('mouse-pointer-2'), 'Mover', 'Selecionar e mover elementos'))}
+      ${group(btn('textbox', `<span>${ic('type')}</span><small>Caixa</small>`, 'Inserir caixa de texto'), btn('image', `<span>${ic('image')}</span><small>Imagem</small>`, 'Inserir imagem'), p('elements', ic('shapes'), 'Elementos', 'Selos, bilhetes, setas e formas'), p('blocks', ic('layout-grid'), 'Quadros', 'Quadros, tabelas e listas'), p('models', ic('brain'), 'Modelos', 'Mapa mental, fluxograma e outros'), p('paper', ic('file'), 'Papel', 'Tipo de papel'))}
+      ${group(btn('zoom', ic('zoom-out'), 'Diminuir zoom', { arg: -1 }), btn('zoom', `${Math.round(scale * 100)}%`, 'Ajustar à tela', { arg: 0 }), btn('zoom', ic('zoom-in'), 'Aumentar zoom', { arg: 1 }), btn('space', `<span>${ic('move-vertical')}</span><small>+ Espaço</small>`, 'Aumentar a folha'))}
     </div>${panel ? `<div class="ed-panel">${panelRow()}</div>` : ''}<div class="ed-row ed-context">${toolRow()}</div>`;
     bar.querySelector('.ed-context').scrollLeft = scroll;
     bar.querySelector('.ed-main').scrollLeft = scrollMain;

@@ -123,3 +123,16 @@ body:not(.admin) main form.card fieldset{display:flex;flex-direction:column;bord
 main button.float{position:fixed;right:16px;bottom:16px;z-index:10;width:auto;border-radius:99px;box-shadow:0 6px 20px #0d1b2a55}
 .selbar{position:fixed;z-index:15;display:flex;gap:4px;background:var(--ink);padding:4px;border-radius:12px}
 main .selbar button{width:44px;padding:0}.tools{display:flex;flex-wrap:wrap;gap:8px}
+
+footer .refund-link{text-align:center;font-size:.75rem;margin-top:8px}footer .refund-link a{display:inline;color:#c5d0da;opacity:.75;text-decoration:underline}
+.ic{width:1.15em;height:1.15em;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;vertical-align:-.2em;flex:none}
+main .focus-btn{position:fixed;top:calc(env(safe-area-inset-top,0px) + 72px);right:10px;z-index:14;width:40px;min-height:40px;padding:0;border-radius:50%;background:#fff;color:var(--ink);border:1px solid var(--line);box-shadow:0 4px 14px #0d1b2a26;font-size:1rem}
+body.focus-lesson header,body.focus-lesson footer{display:none}body.focus-lesson main{max-width:1100px}body.focus-lesson .lesson{font-size:1.12rem}
+body.focus-lesson main .focus-btn{top:calc(env(safe-area-inset-top,0px) + 10px)}
+@media print{main .focus-btn{display:none}}
+.exam img,.banner{height:auto;object-fit:contain}.exam img{aspect-ratio:16/9;background:#eef2f4}.banner{max-height:none}
+body.owned a[href^="/#/comprar"]{display:none}
+nav .ic{margin-right:4px}main+footer .legal{text-align:center}
+nav button.icon{width:40px;min-height:40px;padding:0;background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:50%;box-shadow:none}nav button.icon .ic{margin:0}nav button[hidden]{display:none}
+#notes{position:absolute;right:10px;top:100%;width:min(340px,calc(100vw - 20px));max-height:60vh;overflow:auto;z-index:20}#notes ul{list-style:none;padding:0}#notes li a{display:block;padding:8px 0;border-bottom:1px solid var(--line)}
+.pw{display:flex;gap:6px;align-items:center}.pw input{flex:1;min-width:0}.pw button.eye,main .pw button.eye{width:44px;min-height:44px;padding:0;flex:none;background:#fff;color:var(--ink);border:1px solid var(--line);box-shadow:none}

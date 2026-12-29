@@ -1,9 +1,10 @@
+import { ic } from '/icons.js';
 import { mountSummary } from '/summary.js';
 import { mountExam } from '/exam.js';
 import { h, md } from '/md.js';
 import { toast, track, busy, ask, tip, date } from '/ui.js';
 const main = document.querySelector('main');
-const MESSAGES = { ai_unavailable: 'A IA não conseguiu gerar o resumo agora. Tente de novo em instantes.', locked: 'Conteúdo exclusivo para quem adquiriu este cargo.', invalid_credentials: 'E-mail ou senha incorretos.', rate_limited: 'Muitas tentativas. Aguarde um pouco.', validation_error: 'Confira os dados preenchidos.', locked_course: 'Você não tem acesso a este curso.', answer_correctly_first: 'Acerte a questão antes de removê-la.', not_found: 'Não encontrado.', already_owned: 'Este e-mail já tem acesso a este cargo. Entre na sua conta.', checkout_in_progress: 'Pedido em andamento. Tente em instantes.', payments_unavailable: 'Pagamento indisponível no momento.', invalid_link: 'Link inválido ou vencido. Peça um novo.', recent_link_required: 'Para mudar a senha, saia e entre de novo por um link de e-mail.' };
+const MESSAGES = { ai_unavailable: 'A IA não conseguiu gerar o resumo agora. Tente de novo em instantes.', locked: 'Conteúdo exclusivo para quem adquiriu este cargo.', invalid_credentials: 'E-mail ou senha incorretos.', rate_limited: 'Muitas tentativas. Aguarde um pouco.', validation_error: 'Confira os dados preenchidos.', locked_course: 'Você não tem acesso a este curso.', answer_correctly_first: 'Acerte a questão antes de removê-la.', not_found: 'Não encontrado.', already_owned: 'Este e-mail já tem acesso a este cargo. Entre na sua conta.', refund_unavailable: 'Este pedido não pode mais ser reembolsado ou já foi solicitado.', checkout_in_progress: 'Pedido em andamento. Tente em instantes.', payments_unavailable: 'Pagamento indisponível no momento.', invalid_link: 'Link inválido ou vencido. Peça um novo.', recent_link_required: 'Para mudar a senha, saia e entre de novo por um link de e-mail.' };
 
 async function api(path, method = 'GET', body) {
   const res = await track(fetch(`/api${path}`, { method, headers: body && { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }))
@@ -191,6 +192,7 @@ const views = {
     main.append(...data.map((q) => questionCard(q, course.role_id)));
   },
   async comprar(roleId) {
+    if ((await getMe()).authenticated && (await api('/my/courses')).data.some((c) => c.role_id == roleId)) { location.replace(`#/curso/${Number(roleId)}`); return; }
     const saved = JSON.parse(localStorage.getItem('pix') ?? '{}');
     const claim = saved.claim ?? `${crypto.randomUUID()}${crypto.randomUUID()}`;
     localStorage.setItem('pix', JSON.stringify({ ...saved, claim }));
@@ -293,6 +295,16 @@ const views = {
   async topico(id, roleId) {
     const t = await api(`/topics/${id}`);
     main.innerHTML = `<div id="lessonView">${back()}<p class="muted">${h(t.discipline)}</p><h1>${h(t.title)}</h1>${t.status ? `<div class="inline"><label for="status">Situação da aula</label><select id="status">${Object.entries(STATUS).map(([v, [n]]) => `<option value="${v}"${v === t.status ? ' selected' : ''}>${n}</option>`).join('')}</select>${tip('Marque como você está nesta aula. A escolha é salva na hora e atualiza o progresso do curso.')}</div>` : ''}<div class="card lesson">${md(t.summary_md)}</div>${materials(t.files)}<h2>Questões da aula</h2></div>`;
+    const focus = Object.assign(document.createElement('button'), { type: 'button', className: 'focus-btn' });
+    const paint = () => {
+      const on = document.body.classList.contains('focus-lesson');
+      focus.innerHTML = ic(on ? 'minimize-2' : 'maximize-2');
+      focus.title = on ? 'Encolher a aula' : 'Expandir a aula';
+      focus.setAttribute('aria-label', focus.title);
+    };
+    focus.onclick = () => { document.body.classList.toggle('focus-lesson'); paint(); };
+    paint();
+    main.append(focus);
     const status = main.querySelector('#status');
     if (status) status.onchange = async () => {
       status.disabled = true;
@@ -317,19 +329,42 @@ const views = {
     if (!data.length) main.insertAdjacentHTML('beforeend', '<p class="card">Nenhuma questão no caderno. Muito bem!</p>');
     main.append(...data.map((q) => questionCard(q, q.answer_role_id, true)));
   },
-  async link(token) {
+  async link(token, mode) {
     history.replaceState(null, '', '#/link'); // tira o token do histórico
     if (!token) { main.innerHTML = '<h1>Link incompleto</h1><p>Abra o link do e-mail outra vez ou <a href="#/entrar">peça um novo</a>.</p>'; return; }
     main.innerHTML = '<section class="card center"><h1>Quase lá!</h1><p>Clique no botão abaixo para entrar e acessar o seu curso.</p><button>Acessar meu curso</button><p role="alert"></p></section>';
     // exige clique: leitores de e-mail que abrem links não consomem o token
     const button = main.querySelector('button');
     button.onclick = () => busy(button, 'Liberando seu acesso…', async () => {
-      try { await api('/auth/consume-link', 'POST', { token }); meCache = null; await afterLogin(); }
+      try { await api('/auth/consume-link', 'POST', { token }); meCache = null; await afterLogin(mode === 'redefinir'); }
       catch (err) {
         const me = await getMe(true).catch(() => ({}));
         main.querySelector('[role=alert]').innerHTML = `${h(err.message)} ${me.authenticated ? '<a href="#/inicio">Você já está conectado: ir para meus cursos</a>' : '<a href="#/entrar">Pedir um novo link</a>'}`;
       }
     });
+  },
+  async estorno() {
+    const me = await getMe(true);
+    if (!me.authenticated) { main.innerHTML = '<h1>Solicitar reembolso</h1><p class="card">Entre com o e-mail usado na compra e volte a este link no rodapé. <a href="#/entrar">Entrar</a></p>'; return; }
+    const { orders } = await api('/my/refunds');
+    const card = (o) => {
+      const head = `<h2>${h(o.exam)} · ${h(o.role)}</h2><p>${money(o.amount_cents)} · comprado em ${date(o.paid_at)}</p>`;
+      if (o.status === 'refunded') return `<section class="card">${head}<p><b>Valor estornado.</b></p></section>`;
+      if (o.id) return `<section class="card">${head}<p><b>Pedido registrado (protocolo ${h(String(o.id))}).</b> ${o.resolved_at ? 'Concluído.' : 'Em processamento.'}</p></section>`;
+      if (!o.in_time) return `<section class="card">${head}<p role="note"><b>Não é mais possível solicitar o reembolso por desistência:</b> o prazo terminou em ${date(o.deadline)}.</p>
+        <p>O art. 49 do Código de Defesa do Consumidor (Lei nº 8.078/1990) dá 7 dias, contados da assinatura do contrato ou do recebimento do produto ou serviço, para desistir de compras feitas fora do estabelecimento comercial, como as pela internet. O Decreto nº 7.962/2013, art. 5º, aplica esse direito ao comércio eletrônico.</p></section>`;
+      return `<form class="card" data-order="${h(o.order_id)}">${head}<p>Você pode desistir até ${date(o.deadline)} e receber o valor integral (art. 49 do CDC). Não é preciso justificar: as perguntas são opcionais e nos ajudam a melhorar.</p>
+        <div class="field"><label>Qual o principal motivo?<select name="reason"><option value="">Prefiro não informar</option>${['O conteúdo não era o que eu esperava', 'Qualidade do material', 'Dificuldade para usar o site', 'Desisti do concurso', 'Compra por engano ou repetida', 'Outro'].map((v) => `<option>${v}</option>`).join('')}</select></label></div>
+        <div class="field"><label>Conte o que aconteceu<textarea name="details" rows="3" maxlength="1000"></textarea></label></div>
+        <div class="field"><label>O que faria você ter ficado?<textarea name="improvement" rows="2" maxlength="1000"></textarea></label></div>
+        <p>Após o estorno, o acesso ao curso é encerrado.</p><button>Solicitar reembolso</button><p role="alert"></p></form>`;
+    };
+    main.innerHTML = `<h1>Solicitar reembolso</h1>${orders.map(card).join('') || '<p class="card">Não encontramos compras pagas nesta conta.</p>'}`;
+    main.querySelectorAll('form[data-order]').forEach((form) => onSubmit(form, 'Enviando…', async () => {
+      await api('/my/refunds', 'POST', { orderId: form.dataset.order, ...Object.fromEntries(new FormData(form)) });
+      toast('Pedido de reembolso registrado.');
+      await render();
+    }));
   },
   async entrar() {
     const me = await getMe(true);
@@ -388,16 +423,36 @@ function getMe(force = false) {
   return meCache;
 }
 function account(on, admin = false) {
-  document.querySelector('#acc').textContent = on ? 'Minha conta' : 'Entrar';
+  document.querySelector('#acc').innerHTML = on ? `${ic('user')} Minha conta` : 'Entrar';
+  for (const [id, icon, label] of [['#bell', 'bell', 'Notificações'], ['#logout', 'log-out', 'Sair']]) {
+    const b = document.querySelector(id);
+    b.hidden = !on; b.innerHTML = ic(icon); b.title = label; b.setAttribute('aria-label', label);
+  }
+  if (!on) document.querySelector('#notes').hidden = true;
   document.querySelector('#acc2').textContent = on ? 'Minha conta' : 'Entrar';
   document.querySelector('#adm').hidden = !admin;
   document.querySelector('#mine').hidden = !on;
   document.querySelector('#rev').hidden = !on;
 }
-async function afterLogin() {
+const notes = document.querySelector('#notes');
+document.querySelector('#bell').onclick = async () => {
+  if (!notes.hidden) { notes.hidden = true; return; }
+  try {
+    const { courses, total } = await api('/my/reviews');
+    badge(total);
+    const items = courses.flatMap((c) => c.lessons.map((l) => `<li><a href="#/topico/${l.id}/${c.role_id}"><b>${h(l.title)}</b><br><small>${h(c.role)} · ${l.due} ${l.due > 1 ? 'questões' : 'questão'} para revisar</small></a></li>`));
+    notes.innerHTML = `<h2>Notificações</h2>${items.length ? `<ul>${items.join('')}</ul><a href="#/revisoes">Ver todas as revisões</a>` : '<p>Nenhuma revisão pendente hoje.</p>'}`;
+    notes.hidden = false;
+  } catch (err) { toast(err.message, 'error'); }
+};
+document.querySelector('#logout').onclick = async () => {
+  try { await api('/auth/logout', 'POST', {}); meCache = null; account(false); if (location.hash === '#/') render(); else location.hash = '#/'; } catch (err) { toast(err.message, 'error'); }
+};
+addEventListener('hashchange', () => { notes.hidden = true; });
+async function afterLogin(reset) {
   const me = await getMe(true);
   let target = '#/inicio';
-  if (!me.has_password) target = '#/senha'; // primeiro acesso
+  if (reset || !me.has_password) target = '#/senha'; // primeiro acesso
   else if (me.is_admin && !(await api('/my/courses')).data.length) return location.assign('/admin.html');
   if (location.hash === target) render(); else location.hash = target;
 }
@@ -407,6 +462,7 @@ async function render() {
   const tab = ['entrar', 'link'].includes(name) ? '#/entrar' : ['inicio', 'curso', 'erros', 'revisar'].includes(name) ? '#/inicio' : name === 'concurso' ? '#/concursos' : `#/${name}`;
   document.querySelectorAll('nav a').forEach((a) => a.toggleAttribute('aria-current', a.getAttribute('href') === tab));
   scrollTo(0, 0);
+  document.body.classList.remove('focus-lesson');
   getMe().then(async (me) => { if (me.authenticated && name !== 'revisoes' && !['link', 'senha'].includes(name)) badge((await api('/my/reviews')).total); }).catch(() => {});
   main.innerHTML = '<p class="wait">Carregando…</p>';
   try { await (views[name] ?? views[''])(...args); } catch (err) { main.innerHTML = `<p class="card">${h(err.message)}</p>`; }

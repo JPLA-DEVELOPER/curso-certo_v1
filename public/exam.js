@@ -102,7 +102,7 @@ export function mountExam(main, { edital, roles, content, api, signedIn }) {
 
   const nav = main.querySelector('.xnav');
   nav.innerHTML = [...main.querySelectorAll('.xsec')].map((s) => `<button type="button" data-to="${s.id}">${h(s.dataset.nav)}</button>`).join('');
-  const show = (id) => {
+  const show = async (id) => {
     const r = shown.find((x) => String(x.id) === String(id));
     const info = roleData(content, r.id);
     main.querySelectorAll('.xroles button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.role === String(r.id))));
@@ -114,7 +114,10 @@ export function mountExam(main, { edital, roles, content, api, signedIn }) {
     else main.querySelector('#checklist').innerHTML = '<p class="card">O conteúdo programático deste cargo ainda não foi publicado.</p>';
     const free = r.disciplines.flatMap((d) => d.topics).filter((t) => t.is_free_sample).length;
     const total = r.disciplines.reduce((n, d) => n + d.topics.length, 0);
-    main.querySelector('#course').innerHTML = total ? `<div class="buy"><div><b>Curso para ${h(r.title)}</b><span>${money(r.price_cents)}</span><small>${total} aula${total > 1 ? 's' : ''} em ${r.disciplines.length} disciplina${r.disciplines.length > 1 ? 's' : ''}${free ? ` · ${free} grátis` : ''}</small></div><a class="btn" href="#/comprar/${r.id}">Comprar este curso</a></div>
+    const mine = await fetch('/api/my/courses').then((x) => (x.ok ? x.json() : { data: [] })).catch(() => ({ data: [] }));
+    if (main.querySelector('.xroles [aria-selected=true]')?.dataset.role !== String(r.id)) return; // o cargo mudou enquanto carregava
+    const owned = mine.data.some((c) => c.role_id == r.id);
+    main.querySelector('#course').innerHTML = owned ? `<p class="card"><b>Você já tem este curso.</b> <a href="#/curso/${r.id}">Acessar</a></p>` : total ? `<div class="buy"><div><b>Curso para ${h(r.title)}</b><span>${money(r.price_cents)}</span><small>${total} aula${total > 1 ? 's' : ''} em ${r.disciplines.length} disciplina${r.disciplines.length > 1 ? 's' : ''}${free ? ` · ${free} grátis` : ''}</small></div><a class="btn" href="#/comprar/${r.id}">Comprar este curso</a></div>
       ${r.disciplines.map((d) => `<div class="card"><h3>${h(d.discipline)}</h3><ol class="lessons">${d.topics.map((t) => `<li><a href="#/topico/${t.id}/${r.id}"><span class="num">${t.num}</span><span class="grow"><b>Aula ${t.num}: ${h(t.title)}</b>${t.published_at ? `<small class="muted">Postada em ${date(t.published_at)}</small>` : ''}</span>${t.is_free_sample ? '<span class="tag done">Grátis</span>' : '<span class="tag">🔒 No curso completo</span>'}</a></li>`).join('')}</ol></div>`).join('')}`
       : '<p class="card">O curso deste cargo será publicado em breve.</p>';
   };

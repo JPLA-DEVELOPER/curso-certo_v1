@@ -1,3 +1,4 @@
+import { ic } from '/icons.js';
 // Peças comuns ao site e ao painel: avisos, "processando", confirmação e ícones de ajuda
 import { h } from '/md.js';
 
@@ -85,3 +86,14 @@ addEventListener('scroll', hide, { passive: true });
 addEventListener('hashchange', hide);
 
 export const date = (v) => (v ? new Date(v).toLocaleDateString('pt-BR', { timeZone: 'America/Fortaleza' }) : '');
+
+new MutationObserver(() => document.querySelectorAll('input[type=password]:not([data-eye])').forEach((input) => {
+  input.dataset.eye = '1';
+  const box = Object.assign(document.createElement('span'), { className: 'pw' });
+  const eye = Object.assign(document.createElement('button'), { type: 'button', className: 'eye' });
+  const paint = () => { const hidden = input.type === 'password'; eye.innerHTML = ic(hidden ? 'eye' : 'eye-off'); eye.title = hidden ? 'Exibir senha' : 'Ocultar senha'; eye.setAttribute('aria-label', eye.title); };
+  eye.onclick = () => { input.type = input.type === 'password' ? 'text' : 'password'; paint(); };
+  paint();
+  input.replaceWith(box);
+  box.append(input, eye);
+})).observe(document.body, { childList: true, subtree: true });
