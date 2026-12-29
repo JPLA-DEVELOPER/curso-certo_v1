@@ -25,9 +25,12 @@ export function createPaymentService({
       const order = await repo.lockOrder(payment.external_reference, db);
       if (!order) return 'ignored';
       const id = String(payment.id);
-      if (order.mp_payment_id && order.mp_payment_id !== id) return 'ignored';
+      if (order.mp_payment_id && order.mp_payment_id !== id) {
+        if (payment.status === 'approved') logger.warn({ orderId: order.id, paymentId: id }, 'pagamento em duplicidade: estornar no Mercado Pago');
+        return 'ignored';
+      }
       if (payment.status === 'approved') {
-        if (payment.payment_method_id !== 'pix' || payment.currency_id !== 'BRL' || Math.round(payment.transaction_amount * 100) !== order.amount_cents) {
+        if (payment.currency_id !== 'BRL' || Math.round(payment.transaction_amount * 100) !== order.amount_cents) {
           throw new Error('pagamento divergente do pedido');
         }
         if (['paid', 'refunded'].includes(order.status)) return 'unchanged';
@@ -41,7 +44,7 @@ export function createPaymentService({
         await repo.revoke(order, db);
         return 'refunded';
       }
-      if (['cancelled', 'rejected'].includes(payment.status) && order.status === 'pending') {
+      if (['cancelled', 'rejected'].includes(payment.status) && order.status === 'pending' && order.mp_payment_id) {
         await repo.setStatus(order.id, 'cancelled', db);
         return 'cancelled';
       }
@@ -54,7 +57,7 @@ export function createPaymentService({
 
   return {
     sync,
-    async checkout({ email, roleId, claim }) {
+    async checkout({ email, roleId, claim, hosted = false }) {
       const claimHash = sha(claim);
       let role;
       const { order, reused } = await tx(async (db) => {
@@ -65,14 +68,21 @@ export function createPaymentService({
         const pending = await repo.pendingOrder(user.id, roleId, db);
         if (pending) {
           // só o mesmo navegador reaproveita a cobrança
-          if (pending.claim_hash === claimHash && pending.pix_qr_code && new Date(pending.expires_at) > new Date()) return { order: pending, reused: true };
+          if (!hosted && pending.claim_hash === claimHash && pending.pix_qr_code && new Date(pending.expires_at) > new Date()) return { order: pending, reused: true };
           await repo.setStatus(pending.id, 'cancelled', db);
         }
-        const expiresAt = new Date(Date.now() + 30 * 60_000);
+        const expiresAt = new Date(Date.now() + (hosted ? 3 * 24 * 60 : 30) * 60_000);
         return { order: await repo.createOrder({ userId: user.id, roleId, amountCents: role.price_cents, claimHash, expiresAt }, db) };
       }).catch((err) => { throw err.code === '23505' ? new HttpError(409, 'checkout_in_progress') : err; });
       if (reused) return view(order);
       try { // chamada externa fora da transação
+        if (hosted) {
+          const pref = await mp.createPreference({
+            orderId: order.id, amountCents: order.amount_cents, email, description: `Curso Certo - ${role.exam} - ${role.title}`.slice(0, 200),
+            notificationUrl: publicUrl && new URL('/webhooks/mercadopago', publicUrl).href, backUrl: publicUrl && `${publicUrl}/?retorno=pedido`,
+          });
+          return { orderId: order.id, url: pref.init_point };
+        }
         const payment = await mp.createPix({
           orderId: order.id, amountCents: order.amount_cents, email, expiresAt: new Date(order.expires_at),
           description: `Curso Certo - ${role.exam} - ${role.title}`.slice(0, 200),

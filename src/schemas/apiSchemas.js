@@ -24,3 +24,7 @@ export const paging = { query: z.object({ page: id.max(1000).default(1), limit: 
 const claim = z.string().regex(/^[\w-]{32,128}$/);
 export const checkout = { body: z.object({ email: z.string().trim().toLowerCase().email().max(254), roleId: z.number().int().positive(), claim, name: personName.optional(), phone: phone.optional() }).strict() };
 export const orderStatus = { body: z.object({ orderId: z.string().uuid(), claim }).strict() };
+export const topicStatus = { params: byId.params, body: z.object({ status: z.enum(['pendente', 'em_andamento', 'concluido']) }).strict() };
+export const syllabusMarks = { params: byId.params, body: z.object({ marks: z.record(z.string().regex(/^[a-z0-9]{1,8}$/), z.number().int().min(1).max(7))
+  .refine((m) => Object.keys(m).length <= 3000) }).strict() };
+export const reviewSettings = { body: z.object({ days: z.number().int().min(1).max(365), limit: z.number().int().min(1).max(500), include: z.array(z.enum(['todas', 'erradas', 'duvida', 'chute'])).min(1) }).strict() };

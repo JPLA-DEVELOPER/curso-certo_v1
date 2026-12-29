@@ -17,14 +17,17 @@ export const saveExam = (e) => one(`INSERT INTO exams (slug,title,city,state,boa
   [e.slug, e.title, e.city, e.state, e.board, e.exam_date, e.notice_url, e.published]);
 export const saveRole = (r) => one(`INSERT INTO roles (exam_id,slug,title,price_cents,valid_until) VALUES ($1,$2,$3,$4,$5)
   ON CONFLICT (exam_id,slug) DO UPDATE SET title=$3, price_cents=$4, valid_until=$5 RETURNING id`, [r.examId, r.slug, r.title, r.price_cents, r.valid_until]);
-export const saveTopic = (t) => {
+export const saveTopic = (t) => withTransaction(async (db) => {
   const values = [t.examId, t.roleId, t.discipline, t.slug, t.title, t.is_free_sample, t.position ?? null];
   // com id é edição: trocar concurso ou cargo não cria uma aula repetida
-  return t.id
-    ? one(`UPDATE topics SET exam_id=$1, role_id=$2, discipline=$3, slug=$4, title=$5, is_free_sample=$6, position=COALESCE($7, position) WHERE id=$8 RETURNING id`, [...values, t.id])
+  const saved = await (t.id
+    ? one(`UPDATE topics SET exam_id=$1, role_id=$2, discipline=$3, slug=$4, title=$5, is_free_sample=$6, position=COALESCE($7, position) WHERE id=$8 RETURNING id`, [...values, t.id], db)
     : one(`INSERT INTO topics (exam_id,role_id,discipline,slug,title,is_free_sample,position) VALUES ($1,$2,$3,$4,$5,$6,$7)
-        ON CONFLICT (exam_id,role_id,slug) DO UPDATE SET discipline=$3, title=$5, is_free_sample=$6, position=COALESCE($7, topics.position) RETURNING id`, values);
-};
+        ON CONFLICT (exam_id,role_id,slug) DO UPDATE SET discipline=$3, title=$5, is_free_sample=$6, position=COALESCE($7, topics.position) RETURNING id`, values, db));
+  if (saved && t.position) await db.query(`UPDATE topics SET position = position + 1 WHERE exam_id = $1 AND discipline = $2 AND position >= $3 AND id <> $4
+    AND EXISTS (SELECT 1 FROM topics x WHERE x.exam_id = $1 AND x.discipline = $2 AND x.position = $3 AND x.id <> $4)`, [t.examId, t.discipline, t.position, saved.id]);
+  return saved;
+});
 export const topic = async (id) => {
   const t = await one('SELECT * FROM topics WHERE id = $1', [id]);
   return t && { ...t, files: await all('SELECT id, title, mime FROM lesson_files WHERE topic_id = $1 ORDER BY id', [id]), questions: await all('SELECT * FROM questions WHERE topic_id = $1 ORDER BY num', [id]) };

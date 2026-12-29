@@ -32,3 +32,13 @@ export const questions = (kind) => async (req, res) => {
   const course = await owned(req.userId, id);
   fresh(res).json({ course, data: await repo.questions(req.userId, id, kind) });
 };
+
+export async function reviews(req, res) {
+  const courses = await Promise.all((await repo.courses(req.userId)).map(async (c) => ({ role_id: c.role_id, role: c.role,
+    lessons: (await repo.lessons(req.userId, c.role_id)).filter((l) => l.due).map(({ id, title, discipline, due }) => ({ id, title, discipline, due })) })));
+  fresh(res).json({ settings: await repo.settings(req.userId), courses, total: courses.reduce((n, c) => n + c.lessons.reduce((m, l) => m + l.due, 0), 0) });
+}
+export async function saveReviews(req, res) {
+  await repo.saveSettings(req.userId, req.valid.body);
+  res.json({ ok: true });
+}

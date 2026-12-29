@@ -6,9 +6,10 @@ const MINE = `entitlements en JOIN roles r ON r.id = en.role_id JOIN exams e ON 
   WHERE en.user_id = $1 AND en.active AND en.revoked_at IS NULL AND en.starts_at <= now() AND (en.expires_at IS NULL OR en.expires_at > now())`;
 // aulas do curso (comuns ao concurso + exclusivas do cargo)
 const LESSONS = 'topics t ON t.exam_id = r.exam_id AND t.published AND (t.role_id IS NULL OR t.role_id = r.id)';
-// questão com revisão vencida: vale a data da resposta mais recente
-const DUE = `(SELECT a.review_due_on FROM question_attempts a WHERE a.user_id = $1 AND a.question_id = q.id ORDER BY a.id DESC LIMIT 1)
-  <= (now() AT TIME ZONE 'America/Fortaleza')::date`;
+// revisão vencida, pela última resposta e pelas preferências atuais do aluno
+const DUE = `EXISTS (SELECT 1 FROM (SELECT correct, confidence, created_at FROM question_attempts WHERE user_id = $1 AND question_id = q.id ORDER BY id DESC LIMIT 1) a
+  JOIN users u ON u.id = $1 WHERE (a.created_at AT TIME ZONE 'America/Fortaleza')::date + u.review_interval_days <= (now() AT TIME ZONE 'America/Fortaleza')::date
+  AND ('todas' = ANY(u.review_include) OR ('erradas' = ANY(u.review_include) AND NOT a.correct) OR a.confidence = ANY(u.review_include)))`;
 
 export const courses = (userId) => rows(
   `SELECT r.id AS role_id, r.title AS role, e.title AS exam, e.slug, e.city, e.state, en.starts_at, en.expires_at,
@@ -38,3 +39,6 @@ export const questions = (userId, roleId, kind) => rows(
    WHERE r.id = $2 AND ${kind === 'erros' ? 's.in_error_book' : DUE}
    ORDER BY s.updated_at ${kind === 'erros' ? 'DESC' : 'ASC'}
    LIMIT ${kind === 'erros' ? '50' : '(SELECT daily_review_limit FROM users WHERE id = $1)'}`, [userId, roleId]);
+
+export const settings = async (userId) => (await rows('SELECT review_interval_days AS days, daily_review_limit AS "limit", review_include AS include FROM users WHERE id = $1', [userId]))[0];
+export const saveSettings = (userId, v) => pool.query('UPDATE users SET review_interval_days = $2, daily_review_limit = $3, review_include = $4 WHERE id = $1', [userId, v.days, v.limit, v.include]);

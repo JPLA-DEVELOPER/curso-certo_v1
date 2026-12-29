@@ -36,7 +36,7 @@ export const state = async (userId, questionId, db = pool) =>
   (await db.query('SELECT in_error_book, last_correct FROM user_question_state WHERE user_id = $1 AND question_id = $2', [userId, questionId])).rows[0] ?? null;
 
 export const refreshTopic = (userId, topicId, db) => db.query(
-  `UPDATE user_topic_progress SET status = CASE WHEN NOT EXISTS (
+  `UPDATE user_topic_progress SET status = CASE WHEN status = 'concluido' OR NOT EXISTS (
      SELECT 1 FROM questions q WHERE q.topic_id = $2 AND NOT EXISTS (
        SELECT 1 FROM user_question_state s WHERE s.user_id = $1 AND s.question_id = q.id))
      THEN 'concluido' ELSE 'em_andamento' END
@@ -58,3 +58,9 @@ export const errorBook = async (userId, limit, offset) => (await pool.query(
 
 export const removeFromBook = (userId, questionId) => pool.query(
   'UPDATE user_question_state SET in_error_book = false, updated_at = now() WHERE user_id = $1 AND question_id = $2 AND last_correct', [userId, questionId]);
+
+export const topicStatus = async (userId, topicId) =>
+  (await pool.query('SELECT status FROM user_topic_progress WHERE user_id = $1 AND topic_id = $2', [userId, topicId])).rows[0]?.status ?? 'pendente';
+export const setTopicStatus = (userId, topicId, status) => pool.query(
+  `INSERT INTO user_topic_progress (user_id, topic_id, status) VALUES ($1, $2, $3)
+   ON CONFLICT (user_id, topic_id) DO UPDATE SET status = $3, updated_at = now()`, [userId, topicId, status]);

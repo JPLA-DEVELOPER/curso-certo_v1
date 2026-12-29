@@ -13,8 +13,10 @@ import { noticeBySlug } from '../repositories/catalogRepository.js';
 import { HttpError } from '../config/errors.js';
 import { serveFile } from './files.js';
 import * as pages from '../repositories/pageRepository.js';
+import * as marks from '../repositories/syllabusRepository.js';
 import { landing } from './landing.js';
 import { listExams } from '../schemas/examSchemas.js';
+import { summaries } from './summaries.js';
 import { admin } from './admin.js';
 import * as s from '../schemas/apiSchemas.js';
 import * as checkout from '../controllers/checkoutController.js';
@@ -54,15 +56,25 @@ router.post('/api/auth/logout', auth(), api.logout);
 router.get('/api/auth/me', auth({ required: false }), api.me);
 router.get('/api/files/:id', serveFile);
 router.get('/api/topics/:id', auth({ required: false }), validate(s.byId), api.topic);
+router.put('/api/my/topics/:id/status', auth(), validate(s.topicStatus), api.setStatus);
 router.post('/api/progress/answer', auth(), validate(s.answer), api.answer);
 router.get('/api/error-book', auth(), validate(s.paging), api.errorBook);
 router.delete('/api/error-book/:questionId', auth(), validate(s.byQuestion), api.removeError);
 
+router.get('/api/my/reviews', auth(), student.reviews);
+router.put('/api/my/reviews', auth(), validate(s.reviewSettings), student.saveReviews);
+router.use('/api/my/topics', summaries);
+router.get('/api/my/syllabus/:id', auth(), validate(s.byId), async (req, res) => res.set('Cache-Control', 'private, no-store').json({ marks: await marks.get(req.userId, req.valid.params.id) }));
+router.put('/api/my/syllabus/:id', auth(), validate(s.syllabusMarks), async (req, res) => {
+  if (!(await marks.save(req.userId, req.valid.params.id, req.valid.body.marks))) throw new HttpError(404, 'not_found');
+  res.json({ ok: true });
+});
 router.get('/api/my/courses', auth(), student.list);
 router.get('/api/my/courses/:id', auth(), validate(s.byId), student.detail);
 router.get('/api/my/courses/:id/errors', auth(), validate(s.byId), student.questions('erros'));
 router.get('/api/my/courses/:id/reviews', auth(), validate(s.byId), student.questions('revisao'));
 
 router.post('/api/checkout/pix', limiter('checkout', 8, 600, true), validate(s.checkout), checkout.pix);
+router.post('/api/checkout/link', limiter('checkout', 8, 600, true), validate(s.checkout), checkout.link);
 router.post('/api/checkout/status', validate(s.orderStatus), checkout.status);
 router.post('/webhooks/mercadopago', limiter('webhook', 600, 60), createWebhookHandler({ service: payments }));

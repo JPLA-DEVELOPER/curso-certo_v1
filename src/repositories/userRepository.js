@@ -10,7 +10,7 @@ export const createToken = (hash, userId, minutes) => pool.query(
 export const createSession = (hash, userId, viaLink, db = pool) => db.query(
   "INSERT INTO sessions (token_hash, user_id, expires_at, via_link) VALUES ($1, $2, now() + interval '30 days', $3)", [hash, userId, viaLink]);
 export const findSession = (hash) => one(
-  "SELECT s.user_id, s.via_link AND s.created_at > now() - interval '15 minutes' AS fresh, u.role = 'admin' AS is_admin FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = $1 AND s.expires_at > now() AND u.blocked_at IS NULL", [hash]);
+  "SELECT s.user_id, s.via_link AND (u.password_hash IS NULL OR s.created_at > now() - interval '15 minutes') AS fresh, u.role = 'admin' AS is_admin FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = $1 AND s.expires_at > now() AND u.blocked_at IS NULL", [hash]);
 export const deleteSession = (hash) => pool.query('DELETE FROM sessions WHERE token_hash = $1', [hash]);
 
 // Uso único e atômico. Na primeira verificação, descarta senha e sessões criadas sem prova do e-mail

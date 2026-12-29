@@ -14,6 +14,16 @@ export function createMercadoPago({ token, fetchImpl = fetch }) {
   }
   return {
     getPayment: (id) => call(`/v1/payments/${encodeURIComponent(id)}`),
+    // checkout do próprio Mercado Pago: o cartão nunca passa por este servidor
+    createPreference: ({ orderId, amountCents, email, description, notificationUrl, backUrl }) => call('/checkout/preferences', {
+      method: 'POST',
+      body: JSON.stringify({
+        items: [{ title: description, quantity: 1, currency_id: 'BRL', unit_price: amountCents / 100 }], payer: { email },
+        external_reference: orderId, notification_url: notificationUrl,
+        payment_methods: { excluded_payment_types: [{ id: 'bank_transfer' }] },
+        ...(backUrl?.startsWith('https://') && { back_urls: { success: backUrl, pending: backUrl, failure: backUrl }, auto_return: 'approved' }),
+      }),
+    }),
     createPix: ({ orderId, amountCents, email, description, expiresAt, notificationUrl }) => call('/v1/payments', {
       method: 'POST',
       headers: { 'X-Idempotency-Key': orderId },
