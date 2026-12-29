@@ -23,13 +23,13 @@ export async function readLink(link) {
       if (!res.ok || Number(res.headers.get('content-length')) > 8e6 || !/pdf|html|text\/plain/.test(type)) break;
       const body = Buffer.from(await res.arrayBuffer());
       if (body.length > 8e6) break;
-      if (type.includes('pdf')) return { mime: 'application/pdf', data: body };
+      if (type.includes('pdf')) return { url: url.href, mime: 'application/pdf', data: body };
       const charset = /charset=([\w-]+)/i.exec(type)?.[1] ?? (/charset=["']?(iso-8859-1|windows-1252)/i.test(body.subarray(0, 2000).toString()) ? 'windows-1252' : 'utf-8');
       const text = new TextDecoder(charset).decode(body)
         .replace(/<(script|style|nav|footer|header)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<\/(p|div|li|h\d|tr)>|<br\s*\/?>/gi, '\n')
         .replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/[ \t]+/g, ' ').replace(/\n\s*\n+/g, '\n\n').trim();
       if (text.length < 200) break;
-      return { mime: 'text/plain', data: Buffer.from(text.slice(0, 100_000)) };
+      return { url: url.href, mime: 'text/plain', data: Buffer.from(text.slice(0, 100_000)) };
     }
   } catch (err) {
     if (err.status) throw err;

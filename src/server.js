@@ -2,6 +2,8 @@ import { env } from './config/env.js';
 import { logger } from './config/logger.js';
 import { pool } from './db/pool.js';
 import { createApp } from './app.js';
+import { enqueueTopic } from './routes/admin.js';
+import { startAuto } from './services/autoLessons.js';
 
 if (!env.IP_HASH_SECRET) throw new Error('IP_HASH_SECRET ausente');
 // Promove o dono sem precisar de terminal. O login continua exigindo acesso ao e-mail ou a senha
@@ -11,6 +13,8 @@ if (adminEmail?.includes('@')) {
   logger.info('administrador definido por ADMIN_EMAIL');
 }
 const server = createApp().listen(env.PORT, () => logger.info({ port: env.PORT, publicUrl: env.PUBLIC_URL }, 'servidor iniciado'));
+
+startAuto(enqueueTopic);
 
 for (const signal of ['SIGTERM', 'SIGINT']) {
   process.once(signal, () => {

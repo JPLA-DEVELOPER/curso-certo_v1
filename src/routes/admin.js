@@ -14,10 +14,13 @@ import { landingContent, LANDING_RULES, LANDING_FORMAT } from '../services/landi
 import * as pages from '../repositories/pageRepository.js';
 import { pageContent, PAGE_PROMPT } from '../services/examPageService.js';
 import * as files from '../repositories/fileRepository.js';
-import { createGemini } from '../services/geminiClient.js';
+import { createGemini, retryBusy } from '../services/geminiClient.js';
 import { r2Origin, r2Url } from '../services/r2.js';
 import * as prompts from '../repositories/promptRepository.js';
 import * as settings from '../repositories/settingsRepository.js';
+import { splitSyllabus, searchSources } from '../services/autoLessons.js';
+import { pool } from '../db/pool.js';
+import { reviewTopic as peerReview, lastReview } from '../services/peerReview.js';
 import { readLink } from '../services/linkReader.js';
 import { createWorker, DEFAULT_PROMPT, FORMAT, PROMPT_VERSION } from '../services/generationWorkerService.js';
 
@@ -83,6 +86,30 @@ admin.get('/topics/:id', validate(s.byId), route(async ({ params }) => {
 admin.put('/topics/:id', validate(s.review), route(async ({ params, body }) => found(await repo.reviewTopic(params.id, body))));
 admin.put('/questions/:id', validate(s.question), route(async ({ params, body }) => found(await repo.editQuestion(params.id, body))));
 admin.delete('/questions/:id', validate(s.byId), route(async ({ params }) => found(await repo.deleteQuestion(params.id))));
+const ai = (fn) => async (req, res) => {
+  if (!env.GEMINI_API_KEY) return res.status(400).json({ error: 'gemini_missing' });
+  try { return res.json(await fn(req.body ?? {}, req.params)); } catch (err) {
+    req.log.error({ err }, 'chamada de IA falhou');
+    return res.status(502).json({ error: [429, 503].includes(err.status) ? 'ai_busy' : 'search_failed' });
+  }
+};
+admin.post('/syllabus/split', ai(async ({ discipline, text }) => ({ lessons: await splitSyllabus(String(discipline).slice(0, 150), String(text).slice(0, 20000)) })));
+admin.post('/search', ai(async ({ query }) => ({ results: await searchSources(String(query).slice(0, 1000)) })));
+admin.post('/auto', async (req, res) => {
+  const { topicId, excerpt } = req.body ?? {};
+  if (!Number.isInteger(Number(topicId)) || !String(excerpt ?? '').trim()) throw new HttpError(400, 'validation_error');
+  await pool.query('INSERT INTO auto_queue (topic_id, excerpt) VALUES ($1, $2) ON CONFLICT (topic_id) DO UPDATE SET excerpt = $2, attempts = 0, next_at = now()', [Number(topicId), String(excerpt).slice(0, 4000)]);
+  await repo.audit(req.userId, 'POST /auto');
+  res.json({ ok: true });
+});
+admin.get('/auto', async (_req, res) => res.json({ items: (await pool.query('SELECT t.title, q.attempts, q.last_error FROM auto_queue q JOIN topics t ON t.id = q.topic_id ORDER BY q.created_at, q.topic_id')).rows }));
+admin.get('/topics/:id/review', validate(s.byId), async (req, res) => res.json(await lastReview(req.valid.params.id)));
+admin.post('/topics/:id/review', validate(s.byId), async (req, res) => {
+  try { res.json(await peerReview(req.valid.params.id)); } catch (err) {
+    req.log.error({ err }, 'revisão por IA falhou');
+    res.status(502).json({ error: err.code ?? ([429, 529].includes(err.status) ? 'ai_busy' : 'review_failed') });
+  }
+});
 admin.post('/jobs', validate(s.job), route(({ body }) => enqueueTopic(body)));
 admin.post('/jobs/:id/retry', validate(s.byId), route(async ({ params }) => found(await repo.retryJob(params.id))));
 admin.post('/jobs/:id/run', validate(s.byId), async (req, res) => {
@@ -164,13 +191,13 @@ admin.post('/exams/:id/page/generate', validate(s.byId), async (req, res) => {
   const file = await pages.notice(id);
   if (!file) return res.status(400).json({ error: 'no_notice' });
   try {
-    const generate = createGemini({ apiKey: env.GEMINI_API_KEY, model: await settings.currentModel() });
+    const generate = retryBusy(createGemini({ apiKey: env.GEMINI_API_KEY, model: await settings.currentModel() }));
     const out = await generate({ system: PAGE_PROMPT, prompt: `Cargos: ${JSON.stringify(await pages.roles(id))}`,
       files: [{ inlineData: { mimeType: 'application/pdf', data: file.data.toString('base64') } }] });
     await pages.save(id, pageContent.parse(JSON.parse(out)), false); // nasce como rascunho
   } catch (err) {
     req.log.error({ err }, 'página do concurso não gerada');
-    return res.status(400).json({ error: 'page_failed' });
+    return res.status(err.status === 503 ? 503 : 400).json({ error: err.status === 503 ? 'ai_busy' : 'page_failed' });
   }
   await repo.audit(req.userId, `POST ${req.path}`);
   res.json({ ok: true });
@@ -203,13 +230,13 @@ admin.post('/roles/:id/page/generate', validate(s.byId), async (req, res) => {
   if (!env.GEMINI_API_KEY) return res.status(400).json({ error: 'gemini_missing' });
   const role = found(await landings.role(req.valid.params.id));
   try {
-    const generate = createGemini({ apiKey: env.GEMINI_API_KEY, model: await settings.currentModel() });
+    const generate = retryBusy(createGemini({ apiKey: env.GEMINI_API_KEY, model: await settings.currentModel() }));
     const out = await generate({ system: `${(await landings.prompt(role.id)) ?? LANDING_RULES}\n${LANDING_FORMAT}`, prompt: JSON.stringify({ cargo: role.title, concurso: role.exam, cidade: role.city, uf: role.state,
       disciplinas: (await landings.lessons(role.id)).map((l) => l.discipline), recursos: ['resumos por tópico', 'questões comentadas', 'caderno de erros'] }) });
     await landings.save(role.id, landingContent.parse(JSON.parse(out)), false);
   } catch (err) {
     req.log.error({ err }, 'landing page não gerada');
-    return res.status(400).json({ error: 'page_failed' });
+    return res.status(err.status === 503 ? 503 : 400).json({ error: err.status === 503 ? 'ai_busy' : 'page_failed' });
   }
   await repo.audit(req.userId, `POST ${req.path}`);
   res.json({ ok: true });

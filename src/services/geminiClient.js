@@ -24,3 +24,13 @@ export function createGemini({ apiKey, model, fetchImpl = fetch }) {
     return out;
   };
 }
+
+// sobrecarga do Gemini (503) costuma passar em segundos: tenta de novo nas gerações feitas na hora
+export const retryBusy = (generate, waits = [3000, 8000], sleep = (ms) => new Promise((r) => setTimeout(r, ms))) => async (input) => {
+  for (let i = 0; ; i += 1) {
+    try { return await generate(input); } catch (err) {
+      if (err.status !== 503 || i >= waits.length) throw err;
+      await sleep(waits[i]);
+    }
+  }
+};
