@@ -4,6 +4,8 @@ import * as health from '../controllers/healthController.js';
 import * as exams from '../controllers/examController.js';
 import * as api from '../controllers/apiController.js';
 import { auth } from '../middlewares/auth.js';
+import { memoryHit } from '../middlewares/memoryStore.js';
+import * as student from '../controllers/studentController.js';
 import { validate } from '../middlewares/validate.js';
 import { rateLimit } from '../middlewares/rateLimit.js';
 import { hit } from '../repositories/rateLimitRepository.js';
@@ -19,8 +21,8 @@ import * as checkout from '../controllers/checkoutController.js';
 import { payments } from '../services/paymentService.js';
 import { createWebhookHandler } from '../webhooks/mercadopago.js';
 
-const limiter = (name, limit, windowSeconds, failClosed) => rateLimit({ name, limit, windowSeconds, failClosed, store: hit, secret: env.IP_HASH_SECRET });
-const general = limiter('api', 120, 60);
+const limiter = (name, limit, windowSeconds, failClosed, store = hit) => rateLimit({ name, limit, windowSeconds, failClosed, store, secret: env.IP_HASH_SECRET });
+const general = limiter('api', 120, 60, false, memoryHit);
 const sensitive = limiter('auth', 10, 600, true);
 
 export const router = Router();
@@ -55,6 +57,11 @@ router.get('/api/topics/:id', auth({ required: false }), validate(s.byId), api.t
 router.post('/api/progress/answer', auth(), validate(s.answer), api.answer);
 router.get('/api/error-book', auth(), validate(s.paging), api.errorBook);
 router.delete('/api/error-book/:questionId', auth(), validate(s.byQuestion), api.removeError);
+
+router.get('/api/my/courses', auth(), student.list);
+router.get('/api/my/courses/:id', auth(), validate(s.byId), student.detail);
+router.get('/api/my/courses/:id/errors', auth(), validate(s.byId), student.questions('erros'));
+router.get('/api/my/courses/:id/reviews', auth(), validate(s.byId), student.questions('revisao'));
 
 router.post('/api/checkout/pix', limiter('checkout', 8, 600, true), validate(s.checkout), checkout.pix);
 router.post('/api/checkout/status', validate(s.orderStatus), checkout.status);

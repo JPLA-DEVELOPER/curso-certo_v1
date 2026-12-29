@@ -7,7 +7,9 @@ export const readToken = (req) =>
 
 export const auth = ({ required = true } = {}) => async (req, _res, next) => {
   const token = readToken(req);
-  req.userId = token ? await accounts.userOf(token) : null;
+  const session = token ? await accounts.session(token) : null;
+  req.userId = session?.user_id ?? null;
+  req.isAdmin = Boolean(session?.is_admin);
   if (required && !req.userId) throw new HttpError(401, 'unauthenticated');
   next();
 };

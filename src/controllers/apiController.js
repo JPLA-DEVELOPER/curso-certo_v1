@@ -32,7 +32,8 @@ export async function me(req, res) {
 export const exam = async (req, res) => res.json(await catalog.exam(req.valid.params.slug));
 export async function topic(req, res) {
   const lesson = await catalog.topic(req.userId, req.valid.params.id); // recusa antes de listar os materiais
-  res.set('Cache-Control', 'private, no-store').json({ ...lesson, files: await files.list(lesson.id), color: (await forTopic(lesson.id))?.color });
+  const [list, prompt] = await Promise.all([files.list(lesson.id), forTopic(lesson.id)]);
+  res.set('Cache-Control', 'private, no-store').json({ ...lesson, files: list, color: prompt?.color });
 }
 export const answer = async (req, res) => res.json(await progress.answer(req.userId, req.valid.body));
 export const errorBook = async (req, res) => res.json({ data: await progress.errorBook(req.userId, req.valid.query) });

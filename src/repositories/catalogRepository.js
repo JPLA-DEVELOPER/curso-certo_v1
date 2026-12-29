@@ -12,7 +12,7 @@ export async function examBySlug(slug) {
   if (!exam) return null;
   const [roles, topics] = await Promise.all([
     pool.query('SELECT id, slug, title, price_cents FROM roles WHERE exam_id = $1 ORDER BY title', [exam.id]),
-    pool.query('SELECT id, role_id, discipline, title, num, is_free_sample FROM topics WHERE exam_id = $1 AND published ORDER BY discipline, id', [exam.id]),
+    pool.query('SELECT id, role_id, discipline, title, published_at, is_free_sample FROM topics WHERE exam_id = $1 AND published ORDER BY discipline, position, id', [exam.id]),
   ]);
   return { exam, roles: roles.rows, topics: topics.rows };
 }

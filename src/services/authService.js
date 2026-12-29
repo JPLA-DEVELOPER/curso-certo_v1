@@ -29,9 +29,9 @@ export function createAuthService({
     await users.createToken(tokenHash(token), user.id, minutes);
     await mail({
       to: user.email,
-      subject: purchase ? 'Pagamento confirmado: acesse o Curso Certo' : 'Seu link de acesso ao Curso Certo',
+      subject: purchase ? 'Pagamento confirmado: seu curso está liberado' : 'Seu link de acesso ao Curso Certo',
       // no fragmento (#) o token não aparece em logs de servidor
-      text: `${purchase ? 'Seu acesso foi liberado.\n\n' : ''}Entre por este link (vale uma vez):\n${publicUrl}/#/link/${token}\n\nSe você não pediu, ignore este e-mail.`,
+      text: `${purchase ? 'Pagamento confirmado! Seu curso já está liberado.\n\nAcesse o curso por este link (vale uma vez, por 24 horas):' : 'Entre por este link (vale uma vez, por 30 minutos):'}\n${publicUrl}/#/link/${token}\n\nSe você não pediu, ignore este e-mail.`,
     });
   }
   return {
@@ -62,6 +62,7 @@ export function createAuthService({
       if (!session?.fresh) throw new HttpError(403, 'recent_link_required');
       await users.setPassword(session.user_id, await hashPassword(password), tokenHash(token));
     },
+    session: (token) => users.findSession(tokenHash(token)),
     userOf: async (token) => (await users.findSession(tokenHash(token)))?.user_id ?? null,
     profile: (userId) => users.findById(userId),
     logout: (token) => users.deleteSession(tokenHash(token)),

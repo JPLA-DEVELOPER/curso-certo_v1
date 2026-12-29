@@ -13,7 +13,9 @@ export function createPool(connectionString, max = env.DB_POOL_MAX) {
     connectionString: url.toString(),
     ssl: env.DB_SSL === 'true' ? { rejectUnauthorized: true } : false,
     max,
-    idleTimeoutMillis: 30_000,
+    // abrir conexão com o Neon custa várias idas e vindas: mantém aberta entre um clique e outro
+    idleTimeoutMillis: 4 * 60_000,
+    keepAlive: true,
     connectionTimeoutMillis: 15_000, // tempo para o Neon sair do autosuspend
   });
   // Sem este handler, uma conexão ociosa encerrada pelo Neon derruba o processo

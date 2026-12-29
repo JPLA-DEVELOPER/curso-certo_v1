@@ -37,13 +37,14 @@ export async function enqueueTopic({ topicId, sourceText = '', instructions }) {
 const found = (v) => { if (!v) throw new HttpError(409, 'not_allowed'); return v; };
 const route = (fn) => async (req, res) => {
   const out = await fn(req.valid ?? {});
-  if (req.method !== 'GET') await repo.audit(req.userId, `${req.method} ${req.path}`);
+  // o registro de auditoria não segura a resposta
+  if (req.method !== 'GET') repo.audit(req.userId, `${req.method} ${req.path}`).catch((err) => req.log.error({ err }, 'auditoria não gravada'));
   res.set('Cache-Control', 'no-store').json(out);
 };
 
 export const admin = Router();
-admin.use(auth(), async (req, _res, next) => { if (!(await repo.isAdmin(req.userId))) throw new HttpError(403, 'forbidden'); next(); });
-admin.get('/overview', route(async () => ({ ...(await repo.overview()), prompts: await prompts.all() })));
+admin.use(auth(), (req, _res, next) => { if (!req.isAdmin) throw new HttpError(403, 'forbidden'); next(); });
+admin.get('/overview', route(() => repo.overview()));
 admin.post('/exams', validate(s.exam), route(({ body }) => repo.saveExam(body)));
 admin.put('/exams/:id/notice', validate(s.byId), express.raw({ type: 'application/pdf', limit: '8mb' }), async (req, res) => {
   if (!Buffer.isBuffer(req.body) || req.body.subarray(0, 5).toString() !== '%PDF-') throw new HttpError(400, 'invalid_pdf');
@@ -112,7 +113,9 @@ admin.delete('/files/:id', validate(s.byId), route(async ({ params }) => {
 }));
 admin.put('/prompts', validate(s.prompt), route(({ body }) => prompts.save(body)));
 admin.delete('/prompts', validate(s.promptKey), route(({ body }) => prompts.remove(body.discipline)));
-admin.post('/topics/:id/sources', validate(s.newSource), route(async ({ params, body: { title, url, text } }) => {
+admin.post('/topics/:id/sources', validate(s.newSource), route(async ({ params, body: { title: given, url, text } }) => {
+  // sem campo de nome: o título vem do próprio material
+  const title = (given || (url ? url.replace(/^https?:\/\/(www\.)?/, '') : text ? text.replace(/\s+/g, ' ') : 'PDF enviado')).slice(0, 150);
   const content = url ? await readLink(url) : text ? { mime: 'text/plain', data: Buffer.from(text) } : { mime: 'application/pdf' };
   return found(await prompts.addSource(params.id, { title, url, ...content }));
 }));

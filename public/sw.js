@@ -1,6 +1,6 @@
 // Só a casca do app é guardada. Respostas da API (conteúdo pago) nunca vão para o cache
-const CACHE = 'cc-v12';
-const SHELL = ['/', '/app.js', '/md.js', '/page.js', '/manifest.webmanifest', '/styles.css', '/logo.png', '/icon-192.png'];
+const CACHE = 'cc-v13';
+const SHELL = ['/', '/app.js', '/md.js', '/ui.js', '/page.js', '/manifest.webmanifest', '/styles.css', '/logo.png', '/icon-192.png'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))));
 self.addEventListener('fetch', (e) => {

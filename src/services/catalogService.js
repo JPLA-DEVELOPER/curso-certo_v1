@@ -3,7 +3,7 @@ import * as repo from '../repositories/catalogRepository.js';
 
 export function buildTree({ exam, roles, topics }) {
   const tree = (list) => [...Map.groupBy(list, (t) => t.discipline)].map(([discipline, items]) => ({
-    discipline, topics: items.map(({ id, title, num, is_free_sample }) => ({ id, title, num, is_free_sample })),
+    discipline, topics: items.map(({ id, title, published_at, is_free_sample }, i) => ({ id, title, num: i + 1, published_at, is_free_sample })),
   }));
   const { id, ...edital } = exam;
   return { edital, roles: roles.map((r) => ({ ...r, disciplines: tree(topics.filter((t) => t.role_id === null || t.role_id === r.id)) })) };

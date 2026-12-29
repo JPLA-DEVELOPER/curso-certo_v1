@@ -2,22 +2,29 @@ import { pool, withTransaction } from '../db/pool.js';
 const all = async (sql, p, db = pool) => (await db.query(sql, p)).rows;
 const one = async (sql, p, db) => (await all(sql, p, db))[0] ?? null;
 
-export const overview = async () => ({
-  lookups: await all('SELECT kind, value FROM lookup_values ORDER BY value'),
-  exams: await all("SELECT id, slug, title, city, state, board, to_char(exam_date, 'YYYY-MM-DD') AS exam_date, notice_url, published, (SELECT filename FROM exam_notices n WHERE n.exam_id = exams.id) AS notice_file, EXISTS (SELECT 1 FROM exam_images i WHERE i.exam_id = exams.id) AS has_image FROM exams ORDER BY id DESC"),
-  roles: await all('SELECT id, exam_id, slug, title, price_cents, valid_until FROM roles ORDER BY id'),
-  topics: await all('SELECT id, exam_id, role_id, slug, discipline, title, is_free_sample, published, content_md IS NOT NULL AS has_content FROM topics ORDER BY exam_id, discipline, id'),
-  jobs: await all('SELECT id, topic_id, status, attempts, max_attempts, next_run_at, last_error FROM generation_jobs ORDER BY id DESC LIMIT 50'),
-  orders: await all("SELECT o.id, o.created_at, u.email, o.role_id, o.amount_cents, o.status FROM orders o JOIN users u ON u.id = o.user_id ORDER BY o.created_at DESC LIMIT 50"),
-});
+// tudo em uma única ida ao banco
+const json = (sql) => `(SELECT COALESCE(json_agg(x), '[]') FROM (${sql}) x)`;
+export const overview = () => one(`SELECT
+  ${json('SELECT kind, value FROM lookup_values ORDER BY value')} AS lookups,
+  ${json("SELECT id, slug, title, city, state, board, to_char(exam_date, 'YYYY-MM-DD') AS exam_date, notice_url, published, (SELECT filename FROM exam_notices n WHERE n.exam_id = exams.id) AS notice_file, EXISTS (SELECT 1 FROM exam_images i WHERE i.exam_id = exams.id) AS has_image FROM exams ORDER BY id DESC")} AS exams,
+  ${json('SELECT id, exam_id, slug, title, price_cents, valid_until FROM roles ORDER BY id')} AS roles,
+  ${json('SELECT id, exam_id, role_id, slug, discipline, title, is_free_sample, published, published_at, position, content_md IS NOT NULL AS has_content FROM topics ORDER BY exam_id, discipline, position, id')} AS topics,
+  ${json('SELECT id, topic_id, status, attempts, max_attempts, next_run_at, last_error FROM generation_jobs ORDER BY id DESC LIMIT 50')} AS jobs,
+  ${json('SELECT o.id, o.created_at, u.email, o.role_id, o.amount_cents, o.status FROM orders o JOIN users u ON u.id = o.user_id ORDER BY o.created_at DESC LIMIT 50')} AS orders,
+  ${json('SELECT discipline, instructions, color FROM discipline_prompts ORDER BY discipline')} AS prompts`);
 export const saveExam = (e) => one(`INSERT INTO exams (slug,title,city,state,board,exam_date,notice_url,published) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
   ON CONFLICT (slug) DO UPDATE SET title=$2, city=$3, state=$4, board=$5, exam_date=$6, notice_url=$7, published=$8 RETURNING id`,
   [e.slug, e.title, e.city, e.state, e.board, e.exam_date, e.notice_url, e.published]);
 export const saveRole = (r) => one(`INSERT INTO roles (exam_id,slug,title,price_cents,valid_until) VALUES ($1,$2,$3,$4,$5)
   ON CONFLICT (exam_id,slug) DO UPDATE SET title=$3, price_cents=$4, valid_until=$5 RETURNING id`, [r.examId, r.slug, r.title, r.price_cents, r.valid_until]);
-export const saveTopic = (t) => one(`INSERT INTO topics (exam_id,role_id,discipline,slug,title,is_free_sample) VALUES ($1,$2,$3,$4,$5,$6)
-  ON CONFLICT (exam_id,role_id,slug) DO UPDATE SET discipline=$3, title=$5, is_free_sample=$6 RETURNING id`,
-  [t.examId, t.roleId, t.discipline, t.slug, t.title, t.is_free_sample]);
+export const saveTopic = (t) => {
+  const values = [t.examId, t.roleId, t.discipline, t.slug, t.title, t.is_free_sample, t.position ?? null];
+  // com id é edição: trocar concurso ou cargo não cria uma aula repetida
+  return t.id
+    ? one(`UPDATE topics SET exam_id=$1, role_id=$2, discipline=$3, slug=$4, title=$5, is_free_sample=$6, position=COALESCE($7, position) WHERE id=$8 RETURNING id`, [...values, t.id])
+    : one(`INSERT INTO topics (exam_id,role_id,discipline,slug,title,is_free_sample,position) VALUES ($1,$2,$3,$4,$5,$6,$7)
+        ON CONFLICT (exam_id,role_id,slug) DO UPDATE SET discipline=$3, title=$5, is_free_sample=$6, position=COALESCE($7, topics.position) RETURNING id`, values);
+};
 export const topic = async (id) => {
   const t = await one('SELECT * FROM topics WHERE id = $1', [id]);
   return t && { ...t, files: await all('SELECT id, title, mime FROM lesson_files WHERE topic_id = $1 ORDER BY id', [id]), questions: await all('SELECT * FROM questions WHERE topic_id = $1 ORDER BY num', [id]) };
