@@ -6,7 +6,7 @@ const out = document.querySelector('#out');
 const say = (t, type = 'ok') => toast(t, type);
 const warn = (t) => { toast(t, 'warn'); };
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
-const ERRORS = { not_found: 'Item não encontrado ou não pode ser excluído nesta situação.', no_notice: 'Anexe o PDF do edital ao concurso primeiro.', locked: 'Acesso negado.', forbidden: 'Esta conta não tem permissão de administrador.', page_failed: 'A IA não conseguiu gerar a página. Tente de novo ou preencha à mão.', has_sales: 'Não dá para excluir: há vendas ou pedidos ligados. Despublique em vez de excluir.', invalid_source: 'Não consegui ler esse link. Use um endereço https público, ou envie o PDF ou cole o texto.', no_sources: 'Adicione pelo menos uma fonte antes de gerar.', sources_too_big: 'Os PDFs somam mais de 14 MB. Remova algum.', gemini_missing: 'Crie a variável GEMINI_API_KEY no Render.', gemini_config: 'O Gemini recusou a chamada. Confira a chave e o modelo.', invalid_youtube: 'Link do YouTube não reconhecido.', storage_missing: 'Sem o R2 configurado, o limite é 8 MB. Para vídeos, use um link do YouTube.', invalid_credentials: 'E-mail ou senha incorretos.', rate_limited: 'Muitas tentativas. Aguarde alguns minutos.', not_allowed: 'Ação não permitida. Para publicar, a aula precisa ter pelo menos uma questão; para excluir uma questão, a aula precisa estar despublicada.', invalid_pdf: 'O arquivo não é um PDF válido.', unpublish_first: 'Despublique a aula antes de gerar de novo.' };
+const ERRORS = { review_key: 'Falta a variável ANTHROPIC_API_KEY no servidor.', review_failed: 'A revisão falhou. Confira se a aula tem texto e tente de novo.', search_failed: 'Não foi possível concluir a busca. Confira o modelo de busca (SEARCH_MODEL) e tente de novo.', ai_busy: 'A IA está sobrecarregada agora. Aguarde alguns minutos e tente de novo, ou escolha outro modelo.', not_found: 'Item não encontrado ou não pode ser excluído nesta situação.', no_notice: 'Anexe o PDF do edital ao concurso primeiro.', locked: 'Acesso negado.', forbidden: 'Esta conta não tem permissão de administrador.', page_failed: 'A IA não conseguiu gerar a página. Tente de novo ou preencha à mão.', has_sales: 'Não dá para excluir: há vendas ou pedidos ligados. Despublique em vez de excluir.', invalid_source: 'Não consegui ler esse link. Use um endereço https público, ou envie o PDF ou cole o texto.', no_sources: 'Adicione pelo menos uma fonte antes de gerar.', sources_too_big: 'Os PDFs somam mais de 14 MB. Remova algum.', gemini_missing: 'Crie a variável GEMINI_API_KEY no Render.', gemini_config: 'O Gemini recusou a chamada. Confira a chave e o modelo.', invalid_youtube: 'Link do YouTube não reconhecido.', storage_missing: 'Sem o R2 configurado, o limite é 8 MB. Para vídeos, use um link do YouTube.', invalid_credentials: 'E-mail ou senha incorretos.', rate_limited: 'Muitas tentativas. Aguarde alguns minutos.', not_allowed: 'Ação não permitida. Para publicar, a aula precisa ter pelo menos uma questão; para excluir uma questão, a aula precisa estar despublicada.', invalid_pdf: 'O arquivo não é um PDF válido.', unpublish_first: 'Despublique a aula antes de gerar de novo.' };
 
 async function request(path, method = 'GET', body) {
   let res;
@@ -266,6 +266,7 @@ const views = {
     filter.onchange = () => { examFilter = filter.value; draw(); };
     draw();
     return [...(t.id ? [] : [hint('Passo a passo: 1) crie a aula; 2) adicione as fontes e gere o texto (ou escreva); 3) revise e publique.')]),
+      ...(t.id ? [] : [bulk()]),
       editing(t, t.id ? t.title : 'Nova aula'), f, ...cancel(t),
       el('h2', { textContent: `Aulas cadastradas (${data.topics.length})` }), wrap('Mostrar aulas de', filter), listBox];
   },
@@ -368,6 +369,7 @@ async function review(id) {
     block('3. Texto e publicação', null, text, preview),
     block('4. Materiais de apoio', 'Vídeos, áudios, PDFs e páginas que o aluno abre dentro da aula.', ...materials(id, t.files)),
     block(`5. Questões (${t.questions.length})`, null, ...questions, el('h3', { textContent: 'Adicionar uma questão' }), newQuestion(id)),
+    block('Revisão por outra IA', 'Confere o texto salvo e as questões contra as fontes. Não substitui a sua conferência.', peer(id, t, text)),
   ];
   const shortcuts = el('div', { className: 'steps-nav' }, ...['Fontes', 'Gerar com IA', 'Texto e publicação', 'Materiais', 'Questões'].map((name, i) => nav(name, () => blocks[i].scrollIntoView({ behavior: 'smooth' }))));
   main.replaceChildren(nav('‹ Voltar para as aulas', () => { tab = 'Aulas'; show(); }),
@@ -430,6 +432,87 @@ function materials(id, files) {
     confirmed('Remover', `Remover "${x.title}" da aula?`, async () => { await api(`/files/${x.id}`, 'DELETE'); await reload(id); say('Material removido.'); }, 'Removendo…')]), 'Nenhum material ainda.'), f];
 }
 
+function bulk() {
+  let plan = [];
+  const preview = el('div');
+  const status = el('div');
+  const targets = data.exams.flatMap((e) => [[`${e.id}:`, `${examName(e.id)} · todos os cargos`], ...data.roles.filter((r) => r.exam_id === e.id).map((r) => [`${e.id}:${r.id}`, `${examName(e.id)} · ${r.title}`])]);
+  const f = form([['target', 'Concurso e cargo', targets, targets[0]?.[0]], ['discipline', 'Disciplina', lookup('discipline'), ''], ['text', 'Tópicos da disciplina, como estão no edital', 'area', '']], 'Separar em aulas', async (d) => {
+    if (!d.discipline || !d.text.trim()) return warn('Escolha a disciplina e cole os tópicos.');
+    plan = (await api('/syllabus/split', 'POST', d)).lessons;
+    const [examId, roleId] = d.target.split(':');
+    preview.replaceChildren(hint(`${plan.length} aulas. Confira com o edital e desmarque o que não quiser.`),
+      ...plan.map((l) => { l.box = el('input', { type: 'checkbox', checked: true }); return el('label', {}, l.box, ` ${l.title}: ${l.excerpt}`); }),
+      button('Criar e gerar automaticamente', async () => {
+        for (const l of plan.filter((x) => x.box.checked && !x.done)) {
+          const { id } = await api('/topics', 'POST', { examId, roleId, discipline: d.discipline, title: l.title, slug: slugify(l.title, data.topics), is_free_sample: false, position: '' });
+          await api('/auto', 'POST', { topicId: id, excerpt: l.excerpt });
+          l.done = true;
+          data = await api('/overview');
+        }
+        show(); say('Aulas na fila. Elas serão geradas aos poucos, como rascunho para revisão.');
+      }, '', 'Criando…'));
+  }, 'Lendo o edital…');
+  api('/auto').then(({ items }) => status.replaceChildren(...(items.length ? [hint(`Na fila de pesquisa de fontes: ${items.length}`), ...items.filter((x) => x.last_error).map((x) => hint(`${x.title}: ${x.last_error}${x.attempts >= 4 ? ' (parou após 4 tentativas)' : ''}`))] : []))).catch(() => {});
+  return el('details', { className: 'card' }, el('summary', { textContent: 'Gerar aulas em lote pelo edital' }), f, preview, status);
+}
+
+function finder(id, t) {
+  const query = el('textarea', { rows: 2, value: `Livros de autores renomados e fontes oficiais sobre ${t.title} (${t.discipline})` });
+  query.setAttribute('aria-label', 'O que buscar');
+  const found = el('div');
+  return el('div', {}, el('h4', { textContent: 'Buscar fontes na internet' }), query, button('Buscar fontes', async () => {
+    const { results } = await api('/search', 'POST', { query: query.value });
+    if (!results.length) return found.replaceChildren(hint('Nada encontrado. Mude o texto da busca.'));
+    const picks = results.map((r) => {
+      const box = el('input', { type: 'checkbox', checked: r.trusted });
+      const row = el('p', {}, box, ' ', el('a', { href: r.url, target: '_blank', rel: 'noopener', textContent: r.url }), r.trusted ? ' (oficial ou acadêmica) ' : ' ');
+      const pick = { ...r, box, row };
+      row.append(button('Excluir', () => { row.remove(); picks.splice(picks.indexOf(pick), 1); }));
+      return pick;
+    });
+    found.replaceChildren(...picks.map((p) => p.row), button('Adicionar selecionadas', async () => {
+      const failed = [];
+      for (const p of picks.filter((x) => x.box.checked)) await api(`/topics/${id}/sources`, 'POST', { url: p.url, title: p.domain }).catch(() => failed.push(p.domain));
+      await reload(id);
+      say(failed.length ? `Não foi possível ler: ${failed.join(', ')}` : 'Fontes adicionadas.', failed.length ? 'error' : undefined);
+    }, '', 'Lendo as fontes…'));
+  }, '', 'Buscando…'));
+}
+
+function peer(id, t, text) {
+  const out = el('div');
+  const draw = ({ issues, error }) => {
+    if (error) return out.replaceChildren(hint(`A última revisão falhou: ${error}`));
+    if (!issues) return out.replaceChildren(hint('Ainda sem revisão. Aulas geradas são revisadas automaticamente em instantes.'));
+    out.replaceChildren(hint(issues.length ? `${issues.length} apontamento(s) da última revisão.` : 'Nenhum problema apontado.'), ...issues.map((i) => {
+      const fix = el('textarea', { rows: 3, value: i.suggestion ?? '' });
+      fix.setAttribute('aria-label', 'Correção');
+      const card = el('div', { className: 'card' }, el('b', { textContent: `Gravidade ${i.severity} · ${i.question ? `questão ${i.question}` : 'texto da aula'}` }),
+        ...(i.quote ? [el('p', { textContent: `Trecho: ${i.quote}` })] : []), el('p', { textContent: i.problem }), fix);
+      card.append(button('Aplicar correção', async () => {
+        if (!i.quote) return warn('É um item ausente: inclua o texto manualmente.');
+        if (i.question) {
+          const q = (await api(`/topics/${id}`)).questions.find((x) => x.num === i.question);
+          const field = ['statement', 'comment'].find((k) => q?.[k].includes(i.quote));
+          if (!field) return warn('Trecho não encontrado. Edite a questão na seção 5.');
+          await api(`/questions/${q.id}`, 'PUT', { statement: q.statement, answer: q.answer, comment: q.comment, [field]: q[field].replace(i.quote, () => fix.value) });
+          say('Questão corrigida. Confira o gabarito na seção 5.');
+        } else {
+          const area = text.querySelector('[name=content_md]');
+          if (!area.value.includes(i.quote)) return warn('Trecho não encontrado. Corrija direto no texto.');
+          area.value = area.value.replace(i.quote, () => fix.value);
+          say('Correção aplicada. Clique em "Salvar aula" para gravar.');
+        }
+        card.remove();
+      }), button('Ignorar', () => card.remove()));
+      return card;
+    }));
+  };
+  api(`/topics/${id}/review`).then(draw).catch((err) => out.replaceChildren(hint(err.message)));
+  return el('div', {}, button('Verificar agora', async () => draw(await api(`/topics/${id}/review`, 'POST', {})), '', 'Revisando…'), out);
+}
+
 const kindOf = (x) => (x.url ? 'Link' : x.mime === 'application/pdf' ? 'PDF' : 'Texto');
 function sources(id, t) {
   const file = el('input', { type: 'file', accept: 'application/pdf' });
@@ -443,7 +526,7 @@ function sources(id, t) {
   }, 'Lendo a fonte…');
   add.lastChild.before(wrap('Ou envie um PDF (até 8 MB)', file));
   return [list('Fontes desta aula', t.sources.map((x) => [`${kindOf(x)}: ${x.title}`, el('a', { href: `/api/admin/sources/${x.id}`, target: '_blank', textContent: 'Conferir conteúdo' }),
-    confirmed('Remover', 'Remover esta fonte?', async () => { await api(`/sources/${x.id}`, 'DELETE'); await reload(id); say('Fonte removida.'); }, 'Removendo…')]), 'Nenhuma fonte ainda.'), add];
+    confirmed('Remover', 'Remover esta fonte?', async () => { await api(`/sources/${x.id}`, 'DELETE'); await reload(id); say('Fonte removida.'); }, 'Removendo…')]), 'Nenhuma fonte ainda.'), finder(id, t), add];
 }
 
 function generator(id, t) {
