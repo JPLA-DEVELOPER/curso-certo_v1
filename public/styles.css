@@ -110,3 +110,16 @@ progress::-webkit-progress-bar{background:#e3eaee}progress::-webkit-progress-val
 .stat .inline,.field .inline:has(>input[type=checkbox]){flex-wrap:nowrap}.stat .inline{justify-content:space-between;align-items:flex-start}
 .field .inline>input[type=checkbox]{flex:none;margin:0}
 @media(max-width:600px){.toasts{top:auto;bottom:12px}}
+
+/* ---- entrar ---- */
+.login{max-width:420px;margin:0 auto}.login-head{text-align:center}.login-head h1{margin-bottom:0}.login-head p{color:var(--muted);margin-top:4px}
+body:not(.admin) .login form.card{padding:24px;border-top:5px solid var(--green)}.login form.card>button{width:100%;margin-top:6px}.login h2{margin:0}
+.login-links{display:flex;justify-content:center;gap:24px;flex-wrap:wrap}
+main .login-links button.linkbtn{background:none;border:0;width:auto;color:var(--muted);font-weight:400;font-size:.9rem;text-decoration:underline;padding:4px}
+.count{background:#c2410c;color:#fff;border-radius:99px;padding:0 7px;font-size:.75rem;font-weight:700}
+body:not(.admin) main form.card fieldset{display:flex;flex-direction:column;border:0;padding:0;margin:8px 0}
+
+/* ---- resumo ---- */
+main button.float{position:fixed;right:16px;bottom:16px;z-index:10;width:auto;border-radius:99px;box-shadow:0 6px 20px #0d1b2a55}
+.selbar{position:fixed;z-index:15;display:flex;gap:4px;background:var(--ink);padding:4px;border-radius:12px}
+main .selbar button{width:44px;padding:0}.tools{display:flex;flex-wrap:wrap;gap:8px}

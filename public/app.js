@@ -1,8 +1,9 @@
-import { overview, roleInfo } from '/page.js';
+import { mountSummary } from '/summary.js';
+import { mountExam } from '/exam.js';
 import { h, md } from '/md.js';
 import { toast, track, busy, ask, tip, date } from '/ui.js';
 const main = document.querySelector('main');
-const MESSAGES = { locked: 'Conteúdo exclusivo para quem adquiriu este cargo.', invalid_credentials: 'E-mail ou senha incorretos.', rate_limited: 'Muitas tentativas. Aguarde um pouco.', validation_error: 'Confira os dados preenchidos.', locked_course: 'Você não tem acesso a este curso.', answer_correctly_first: 'Acerte a questão antes de removê-la.', not_found: 'Não encontrado.', already_owned: 'Este e-mail já tem acesso a este cargo. Entre na sua conta.', checkout_in_progress: 'Pedido em andamento. Tente em instantes.', payments_unavailable: 'Pagamento indisponível no momento.', invalid_link: 'Link inválido ou vencido. Peça um novo.', recent_link_required: 'Para mudar a senha, saia e entre de novo por um link de e-mail.' };
+const MESSAGES = { ai_unavailable: 'A IA não conseguiu gerar o resumo agora. Tente de novo em instantes.', locked: 'Conteúdo exclusivo para quem adquiriu este cargo.', invalid_credentials: 'E-mail ou senha incorretos.', rate_limited: 'Muitas tentativas. Aguarde um pouco.', validation_error: 'Confira os dados preenchidos.', locked_course: 'Você não tem acesso a este curso.', answer_correctly_first: 'Acerte a questão antes de removê-la.', not_found: 'Não encontrado.', already_owned: 'Este e-mail já tem acesso a este cargo. Entre na sua conta.', checkout_in_progress: 'Pedido em andamento. Tente em instantes.', payments_unavailable: 'Pagamento indisponível no momento.', invalid_link: 'Link inválido ou vencido. Peça um novo.', recent_link_required: 'Para mudar a senha, saia e entre de novo por um link de e-mail.' };
 
 async function api(path, method = 'GET', body) {
   const res = await track(fetch(`/api${path}`, { method, headers: body && { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) }))
@@ -11,6 +12,15 @@ async function api(path, method = 'GET', body) {
   const data = await res.json().catch(() => ({})); // o proxy pode responder HTML
   if (res.status === 401 && data.error === 'unauthenticated') { account(false); meCache = null; location.hash = '#/entrar'; }
   if (!res.ok) throw new Error(MESSAGES[data.error] ?? 'Não foi possível concluir. Tente novamente.');
+  return data;
+}
+
+// envio de arquivo (imagem do resumo)
+async function upload(path, blob) {
+  const res = await track(fetch(`/api${path}`, { method: 'POST', headers: { 'Content-Type': blob.type }, body: blob }))
+    .catch(() => { throw new Error('Sem conexão com a internet. Verifique e tente de novo.'); });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error({ too_many_images: 'Esta aula já tem o máximo de imagens.', invalid_image: 'Formato de imagem não aceito.', rate_limited: MESSAGES.rate_limited }[data.error] ?? 'Não foi possível enviar a imagem.');
   return data;
 }
 
@@ -73,7 +83,7 @@ function onSubmit(form, label, task) {
     const note = form.querySelector('[role=alert]');
     if (note) note.textContent = '';
     await busy(e.submitter ?? form.querySelector('button:not(.help)'), label, async () => {
-      try { await task(form); } catch (err) { if (note) note.textContent = err.message; else toast(err.message, 'error'); }
+      try { await task(form, e.submitter); } catch (err) { if (note) note.textContent = err.message; else toast(err.message, 'error'); }
     });
   };
 }
@@ -83,7 +93,7 @@ const nameField = (value = '') => field('Nome completo', { id: 'name', name: 'na
 const stateField = (value) => `<div class="field"><label for="state">Estado onde mora</label><select id="state" name="state" required><option value="">Selecione o estado…</option>${UFS.map((u) => `<option${u === value ? ' selected' : ''}>${u}</option>`).join('')}</select></div>`;
 const firstName = (me) => (me.name ?? '').trim().split(/\s+/)[0] || '';
 const meter = (percent, label) => `<progress max="100" value="${percent}" aria-label="${h(label)}"></progress>`;
-const STATUS = { pendente: ['Não iniciada', ''], em_andamento: ['Em andamento', 'doing'], concluido: ['Concluída', 'done'] };
+const STATUS = { pendente: ['Pendente', ''], em_andamento: ['Iniciada', 'doing'], concluido: ['Concluída', 'done'] };
 const posted = (v) => (v ? `<small class="muted">Postada em ${date(v)}</small>` : '');
 
 function courseView(course, title) {
@@ -92,7 +102,37 @@ function courseView(course, title) {
 }
 
 const UFS = 'AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' ');
+// aviso de revisões: número no menu e um alerta por visita
+let warned = false;
+function badge(total) {
+  const el = document.querySelector('#rev .count');
+  el.textContent = total;
+  el.hidden = !total;
+  if (total && !warned && !location.hash.startsWith('#/revisoes')) toast(`Você tem ${total} questão(ões) para revisar. Abra "Revisões" no menu.`, 'warn');
+  if (total) warned = true;
+}
 const views = {
+  async revisoes() {
+    const { settings, courses, total } = await api('/my/reviews');
+    badge(total);
+    const box = (v, text) => `<label class="check"><input type="checkbox" name="include" value="${v}"${settings.include.includes(v) ? ' checked' : ''}>${text}</label>`;
+    const pending = courses.filter((c) => c.lessons.length);
+    main.innerHTML = `<h1>Revisões</h1>${pending.map((c) => `<section class="card"><h2>${h(c.role)}</h2><p>Releia estes resumos e depois refaça as questões.</p>
+        <ol class="lessons">${c.lessons.map((l) => `<li><a href="#/topico/${l.id}/${c.role_id}"><span class="grow"><b>${h(l.title)}</b><small class="muted">${h(l.discipline)}</small></span><span class="tag">${l.due} para refazer</span></a></li>`).join('')}</ol>
+        <a class="btn" href="#/revisar/${c.role_id}">Refazer questões</a></section>`).join('') || '<p class="card">Nada para revisar hoje.</p>'}
+      <form class="card"><h2>Como quero revisar</h2>
+        ${field('Refazer depois de quantos dias', { id: 'days', type: 'number', min: 1, max: 365, required: '', value: settings.days }, 'Conta a partir da sua última resposta em cada questão.')}
+        <fieldset><legend>Quais questões voltam</legend>${box('todas', 'Todas')}${box('erradas', 'As que errei')}${box('duvida', 'As que marquei com dúvida')}${box('chute', 'As que chutei')}</fieldset>
+        ${field('Máximo de questões por vez', { id: 'limit', type: 'number', min: 1, max: 500, required: '', value: settings.limit })}
+        <button>Salvar preferências</button><p role="alert"></p></form>`;
+    onSubmit(main.querySelector('form'), 'Salvando…', async (form) => {
+      const include = [...form.querySelectorAll('[name=include]:checked')].map((i) => i.value);
+      if (!include.length) throw new Error('Marque pelo menos um tipo de questão.');
+      await api('/my/reviews', 'PUT', { days: Number(form.querySelector('#days').value), limit: Number(form.querySelector('#limit').value), include });
+      toast('Preferências salvas.', 'ok');
+      await views.revisoes();
+    });
+  },
   async senha() {
     const me = await getMe();
     if (!me.authenticated) { location.hash = '#/entrar'; return; }
@@ -133,11 +173,11 @@ const views = {
     main.innerHTML = `<a class="back" href="#/inicio">‹ Meus cursos</a><h1>${h(course.role)}</h1>
       <p class="muted">${h(course.exam)} · ${h(course.city)}/${h(course.state)}${course.expires_at ? ` · Acesso até ${date(course.expires_at)}` : ''}</p>
       <section class="grid dashboard" aria-label="Seu desempenho">
-        ${tile('Progresso do curso', `${stats.percent}%`, 'Parte das aulas em que você já respondeu todas as questões.', meter(stats.percent, 'Progresso do curso'))}
-        ${tile('Aulas concluídas', `${stats.done} de ${stats.lessons}`, 'A aula é concluída quando você responde todas as questões dela.')}
+        ${tile('Progresso do curso', `${stats.percent}%`, 'Parte das aulas do curso que estão concluídas.', meter(stats.percent, 'Progresso do curso'))}
+        ${tile('Aulas concluídas', `${stats.done} de ${stats.lessons}`, 'Conta quando você responde todas as questões ou marca a aula como concluída.')}
         ${tile('Questões respondidas', `${stats.answered} de ${stats.questions}`, 'Cada questão conta uma vez, mesmo que você responda de novo.')}
         ${tile('Acertos', stats.answered ? `${stats.accuracy}%` : '—', 'Considera a sua resposta mais recente em cada questão.', stats.answered ? `<span class="muted">${stats.correct} certas</span>` : '')}
-        ${tile('Revisões de hoje', stats.due, 'Questões respondidas há alguns dias (o padrão é 7) que já vale a pena refazer.', stats.due ? `<a href="#/revisar/${course.role_id}">Fazer revisão</a>` : '<span class="muted">Nada pendente</span>')}
+        ${tile('Revisões de hoje', stats.due, 'Questões que já vale a pena refazer. Você escolhe o prazo e os tipos no menu Revisões.', stats.due ? `<a href="#/revisar/${course.role_id}">Fazer revisão</a>` : '<span class="muted">Nada pendente</span>')}
         ${tile('Caderno de erros', stats.errors, 'Toda questão que você errar fica guardada aqui. Depois de acertar, você pode tirá-la.', stats.errors ? `<a href="#/erros/${course.role_id}">Ver questões</a>` : '<span class="muted">Nenhuma questão</span>')}
       </section>
       ${next ? `<p><a class="btn" href="#/topico/${next.id}/${course.role_id}">${stats.answered ? 'Continuar de onde parei' : 'Começar a primeira aula'}</a></p>` : ''}
@@ -154,11 +194,18 @@ const views = {
     const saved = JSON.parse(localStorage.getItem('pix') ?? '{}');
     const claim = saved.claim ?? `${crypto.randomUUID()}${crypto.randomUUID()}`;
     localStorage.setItem('pix', JSON.stringify({ ...saved, claim }));
-    main.innerHTML = `${back()}<h1>Pagamento por Pix</h1><form class="card"><p>Preencha seus dados para gerar o código Pix. Veja a <a href="#/privacidade">Política de Privacidade</a>.</p>
+    main.innerHTML = `${back()}<h1>Comprar o curso</h1><form class="card"><p>Preencha seus dados e escolha como pagar. Veja a <a href="#/privacidade">Política de Privacidade</a>.</p>
       ${nameField()}${phoneField()}
       ${field('E-mail que você vai usar para entrar', { id: 'email', name: 'email', type: 'email', required: '', autocomplete: 'email', placeholder: 'Ex.: maria@email.com' }, 'É para este e-mail que enviamos o link do curso. Confira se está certo.')}
-      <button>Gerar código Pix</button><p role="alert"></p></form>`;
-    onSubmit(main.querySelector('form'), 'Gerando seu Pix…', async (form) => {
+      <button value="pix">Pagar com Pix</button><button value="link" class="ghost">Pagar com cartão ou boleto</button>
+      <small class="muted">Cartão e boleto abrem a página segura do Mercado Pago. O boleto pode levar até 3 dias úteis para ser confirmado.</small><p role="alert"></p></form>`;
+    onSubmit(main.querySelector('form'), 'Preparando o pagamento…', async (form, button) => {
+      if (button?.value === 'link') {
+        const l = await api('/checkout/link', 'POST', { ...Object.fromEntries(new FormData(form)), roleId: Number(roleId), claim });
+        localStorage.setItem('pix', JSON.stringify({ claim, orderId: l.orderId, hosted: true }));
+        location.assign(l.url);
+        return;
+      }
       const o = await api('/checkout/pix', 'POST', { ...Object.fromEntries(new FormData(form)), roleId: Number(roleId), claim });
       localStorage.setItem('pix', JSON.stringify({ claim, orderId: o.orderId }));
       sessionStorage.setItem('qr', JSON.stringify(o));
@@ -166,11 +213,11 @@ const views = {
     });
   },
   async pedido() {
-    const { claim, orderId } = JSON.parse(localStorage.getItem('pix') ?? '{}');
+    const { claim, orderId, hosted } = JSON.parse(localStorage.getItem('pix') ?? '{}');
     if (!orderId) { main.innerHTML = '<p class="card">Nenhum pedido feito neste navegador. <a href="#/concursos">Ver concursos</a></p>'; return; }
     const o = JSON.parse(sessionStorage.getItem('qr') ?? '{}');
-    main.innerHTML = `<h1>Pague com Pix</h1><div class="card">${o.orderId === orderId ? `<p>Abra o app do seu banco e leia o QR Code, ou copie o código.</p><img alt="QR Code Pix" width="240" src="data:image/png;base64,${h(o.qr_code_base64)}">
-      <div class="inline"><label for="code">Pix copia e cola</label>${tip('No app do banco, escolha Pix, depois "Pix copia e cola" e cole este código.')}</div><textarea id="code" readonly rows="4">${h(o.qr_code)}</textarea><p><button id="copy">Copiar código Pix</button></p>` : ''}<p id="st" class="wait" role="status">Aguardando a confirmação do pagamento… Esta tela atualiza sozinha.</p></div>`;
+    main.innerHTML = `<h1>${hosted ? 'Seu pedido' : 'Pague com Pix'}</h1><div class="card">${o.orderId === orderId ? `<p>Abra o app do seu banco e leia o QR Code, ou copie o código.</p><img alt="QR Code Pix" width="240" src="data:image/png;base64,${h(o.qr_code_base64)}">
+      <div class="inline"><label for="code">Pix copia e cola</label>${tip('No app do banco, escolha Pix, depois "Pix copia e cola" e cole este código.')}</div><textarea id="code" readonly rows="4">${h(o.qr_code)}</textarea><p><button id="copy">Copiar código Pix</button></p>` : ''}<p id="st" class="wait" role="status">Aguardando a confirmação do pagamento… Esta tela atualiza sozinha.</p>${hosted ? '<p>No boleto, a confirmação leva até 3 dias úteis. Pode fechar esta página: o link de acesso chega por e-mail.</p>' : ''}</div>`;
     main.querySelector('#copy')?.addEventListener('click', () => copy(o.qr_code));
     const mine = main.querySelector('#st');
     const check = async () => {
@@ -178,7 +225,7 @@ const views = {
       const r = await api('/checkout/status', 'POST', { orderId, claim }).catch(() => ({ status: 'pending' }));
       if (r.status === 'pending') return setTimeout(check, 5000);
       mine.classList.remove('wait');
-      if (r.status !== 'paid') { mine.textContent = 'Este pedido foi encerrado. Gere um novo Pix.'; return; }
+      if (r.status !== 'paid') { mine.textContent = 'Este pedido foi encerrado. Faça um novo pedido.'; return; }
       mine.innerHTML = 'Pagamento confirmado! Enviamos para o seu e-mail o link que abre o curso (veja também o spam). <a href="#/entrar">Não recebeu? Peça outro</a>.';
       toast('Pagamento confirmado!', 'ok');
     };
@@ -189,7 +236,7 @@ const views = {
     main.innerHTML = `<section class="hero"><h1>Estude o que cai no concurso da sua cidade</h1><p>Resumos por tópico, questões comentadas e revisão dos seus erros, organizados por cargo.</p>
         <p><a class="btn" href="#/concursos">Ver concursos disponíveis</a></p></section>
       <h2>Como funciona</h2><ol class="grid steps"><li><b>Escolha seu cargo</b>Veja as disciplinas e experimente os tópicos grátis.</li>
-        <li><b>Libere com Pix</b>O link de acesso chega no seu e-mail.</li><li><b>Estude e revise</b>Responda, leia os comentários e refaça o que errou.</li></ol>
+        <li><b>Pague com Pix, cartão ou boleto</b>O link de acesso chega no seu e-mail.</li><li><b>Estude e revise</b>Responda, leia os comentários e refaça o que errou.</li></ol>
       ${data.length ? `<h2>Concursos disponíveis</h2><div class="grid">${data.slice(0, 4).map(examCard).join('')}</div>` : ''}`;
   },
   async concursos() {
@@ -223,7 +270,7 @@ const views = {
     const contact = c.email ? `<a href="mailto:${h(c.email)}">${h(c.email)}</a>` : 'os canais da página <a href="#/contato">Contato</a>';
     const sections = [
       ['Quem é responsável', `${h(who)} é o controlador dos dados tratados neste site. Contato: ${contact}.`],
-      ['Dados que coletamos', 'Nome, e-mail, WhatsApp e estado; senha (guardada apenas de forma protegida); pedidos e acessos; respostas e progresso nos estudos; e registros técnicos, como endereço IP, para segurança.'],
+      ['Dados que coletamos', 'Nome, e-mail, WhatsApp e estado; senha (guardada apenas de forma protegida); pedidos e acessos; respostas, resumos e progresso nos estudos; e registros técnicos, como endereço IP, para segurança.'],
       ['Para que usamos', 'Criar sua conta, processar a compra, liberar o curso, registrar seu progresso, prestar suporte, prevenir fraudes e cumprir obrigações legais. As bases são a execução do contrato, a obrigação legal e o legítimo interesse (art. 7º da LGPD).'],
       ['Com quem compartilhamos', 'Somente com fornecedores necessários ao serviço: Mercado Pago (pagamentos), Brevo (e-mails), Render e serviços de banco de dados e armazenamento em nuvem (hospedagem). Alguns podem tratar dados fora do Brasil. Não vendemos seus dados.'],
       ['Cookies e conteúdo externo', 'Usamos um cookie para manter você conectado e o armazenamento do navegador para o funcionamento do site. Vídeos do YouTube, quando exibidos, seguem a política do Google.'],
@@ -239,29 +286,23 @@ const views = {
       ${c.email || c.whatsapp ? '' : '<p class="card">Os canais de atendimento serão publicados em breve.</p>'}</div>`;
   },
   async concurso(slug) {
-    const [{ edital, roles }, { content }] = await Promise.all([api(`/exams/${slug}`), api(`/exams/${slug}/page`)]);
+    const [{ edital, roles }, { content }, me] = await Promise.all([api(`/exams/${slug}`), api(`/exams/${slug}/page`), getMe().catch(() => ({}))]);
     lastExam = `#/concurso/${slug}`;
-    const selling = roles.filter((r) => r.disciplines.length); // só cargos com curso pronto
-    main.innerHTML = `<a class="back" href="#/concursos">‹ Concursos</a>${edital.has_image ? `<img class="banner" src="/api/exams/${h(edital.slug)}/image" alt="">` : ''}
-      <h1>${h(edital.title)}</h1><p>${h(edital.city)}/${h(edital.state)} · Banca: ${h(edital.board ?? 'a definir')}
-      ${edital.notice_url?.startsWith('https://') ? ` · <a href="${h(edital.notice_url)}" rel="noopener" target="_blank">Edital oficial</a>` : ''}
-      ${edital.has_notice ? ` · <a href="/api/exams/${h(edital.slug)}/edital" download>Baixar edital (PDF)</a>` : ''}</p>${overview(content)}
-      ${selling.length ? `<h2>Para qual cargo você vai concorrer?</h2><select id="role" aria-label="Cargo">${selling.map((r) => `<option value="${r.id}">${h(r.title)}</option>`).join('')}</select><div id="info"></div>` : '<p class="card">Os cursos deste concurso serão publicados em breve.</p>'}`;
-    const select = main.querySelector('#role');
-    if (!select) return;
-    const show = () => {
-      const r = selling.find((x) => String(x.id) === select.value);
-      main.querySelector('#info').innerHTML = `<div class="buy"><div><b>Curso para ${h(r.title)}</b><span>${money(r.price_cents)}</span></div><a class="btn" href="#/comprar/${r.id}">Comprar este curso com Pix</a></div>
-        ${roleInfo(content, r.id)}<h2>Aulas do curso</h2>${r.disciplines.map((d) => `<div class="card"><h3>${h(d.discipline)}</h3><ol class="lessons">${d.topics.map((t) => `<li><a href="#/topico/${t.id}/${r.id}"><span class="num">${t.num}</span><span class="grow"><b>Aula ${t.num}: ${h(t.title)}</b>${posted(t.published_at)}</span>${t.is_free_sample ? '<span class="tag done">Grátis</span>' : '<span class="tag">🔒 No curso completo</span>'}</a></li>`).join('')}</ol></div>`).join('')}`;
-    };
-    select.onchange = show;
-    show();
+    mountExam(main, { edital, roles, content, api, signedIn: Boolean(me.authenticated) });
   },
   async topico(id, roleId) {
     const t = await api(`/topics/${id}`);
-    main.innerHTML = `${back()}<p class="muted">${h(t.discipline)}</p><h1>${h(t.title)}</h1><div class="card lesson">${md(t.summary_md)}</div>${materials(t.files)}<h2>Questões da aula</h2>`;
+    main.innerHTML = `<div id="lessonView">${back()}<p class="muted">${h(t.discipline)}</p><h1>${h(t.title)}</h1>${t.status ? `<div class="inline"><label for="status">Situação da aula</label><select id="status">${Object.entries(STATUS).map(([v, [n]]) => `<option value="${v}"${v === t.status ? ' selected' : ''}>${n}</option>`).join('')}</select>${tip('Marque como você está nesta aula. A escolha é salva na hora e atualiza o progresso do curso.')}</div>` : ''}<div class="card lesson">${md(t.summary_md)}</div>${materials(t.files)}<h2>Questões da aula</h2></div>`;
+    const status = main.querySelector('#status');
+    if (status) status.onchange = async () => {
+      status.disabled = true;
+      try { await api(`/my/topics/${Number(id)}/status`, 'PUT', { status: status.value }); toast('Situação da aula salva.', 'ok'); }
+      catch (err) { toast(err.message, 'error'); }
+      status.disabled = false;
+    };
     if (t.color) main.querySelector('.lesson').style.setProperty('--accent', t.color);
-    main.append(...t.questions.map((q) => questionCard(q, roleId)));
+    main.querySelector('#lessonView').append(...t.questions.map((q) => questionCard(q, roleId)));
+    if (t.status) await mountSummary(main, Number(id), api, t.color, upload).catch(() => toast('Não foi possível carregar o seu resumo.', 'error'));
   },
   async erros(roleId) {
     let data;
@@ -314,8 +355,17 @@ const views = {
       return;
     }
     const email = (id) => field('E-mail', { id, name: 'email', type: 'email', required: '', autocomplete: 'email', placeholder: 'O mesmo e-mail usado na compra' });
-    main.innerHTML = `<h1>Entrar</h1><form class="card" id="magic"><h2>Receber link por e-mail</h2><p>Use no primeiro acesso ou se esqueceu a senha.</p>${email('email1')}<button>Enviar link de acesso</button><p role="alert"></p></form>
-      <form class="card" id="pass"><h2>Entrar com senha</h2>${email('email2')}${field('Senha', { id: 'password', name: 'password', type: 'password', required: '', autocomplete: 'current-password', placeholder: 'Sua senha' })}<button>Entrar</button><p role="alert"></p></form>`;
+    main.innerHTML = `<div class="login"><div class="login-head"><img src="/logo.png" alt="" height="44"><h1>Entre para estudar</h1><p>Use o e-mail da sua compra.</p></div>
+      <form class="card" id="pass">${email('email2')}${field('Senha', { id: 'password', name: 'password', type: 'password', required: '', autocomplete: 'current-password', placeholder: 'Sua senha' })}<button>Entrar</button><p role="alert"></p></form>
+      <p class="login-links"><button type="button" class="linkbtn" data-t="Primeiro acesso">Primeiro acesso</button><button type="button" class="linkbtn" data-t="Recuperar senha">Esqueci minha senha</button></p>
+      <form class="card" id="magic" hidden><h2></h2><p class="muted">Enviamos um link para você entrar e criar sua senha.</p>${email('email1')}<button>Enviar link de acesso</button><p role="alert"></p></form></div>`;
+    main.querySelectorAll('.linkbtn').forEach((b) => { b.onclick = () => {
+      const box = main.querySelector('#magic');
+      box.hidden = false;
+      box.querySelector('h2').textContent = b.dataset.t;
+      box.querySelector('input').value = main.querySelector('#email2').value;
+      box.querySelector('input').focus();
+    }; });
     onSubmit(main.querySelector('#magic'), 'Enviando…', async (form) => {
       await api('/auth/request-link', 'POST', Object.fromEntries(new FormData(form)));
       toast('Se o e-mail estiver correto, o link chegará em instantes. Veja também o spam.', 'ok');
@@ -339,8 +389,10 @@ function getMe(force = false) {
 }
 function account(on, admin = false) {
   document.querySelector('#acc').textContent = on ? 'Minha conta' : 'Entrar';
+  document.querySelector('#acc2').textContent = on ? 'Minha conta' : 'Entrar';
   document.querySelector('#adm').hidden = !admin;
   document.querySelector('#mine').hidden = !on;
+  document.querySelector('#rev').hidden = !on;
 }
 async function afterLogin() {
   const me = await getMe(true);
@@ -355,10 +407,12 @@ async function render() {
   const tab = ['entrar', 'link'].includes(name) ? '#/entrar' : ['inicio', 'curso', 'erros', 'revisar'].includes(name) ? '#/inicio' : name === 'concurso' ? '#/concursos' : `#/${name}`;
   document.querySelectorAll('nav a').forEach((a) => a.toggleAttribute('aria-current', a.getAttribute('href') === tab));
   scrollTo(0, 0);
-  getMe().catch(() => {});
+  getMe().then(async (me) => { if (me.authenticated && name !== 'revisoes' && !['link', 'senha'].includes(name)) badge((await api('/my/reviews')).total); }).catch(() => {});
   main.innerHTML = '<p class="wait">Carregando…</p>';
   try { await (views[name] ?? views[''])(...args); } catch (err) { main.innerHTML = `<p class="card">${h(err.message)}</p>`; }
 }
+// volta do Mercado Pago
+if (new URLSearchParams(location.search).has('retorno')) history.replaceState(null, '', '/#/pedido');
 addEventListener('hashchange', render);
 render();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');

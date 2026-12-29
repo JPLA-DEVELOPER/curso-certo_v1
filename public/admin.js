@@ -132,6 +132,11 @@ const cancel = (item) => (item.id ? [nav('Cancelar edição', () => show())] : [
 const JOB = { pending: 'Na fila', retry: 'Vai tentar de novo', running: 'Gerando agora', done: 'Concluída', failed: 'Falhou' };
 const ORDER = { pending: 'Aguardando pagamento', paid: 'Pago', expired: 'Expirado', cancelled: 'Cancelado', refunded: 'Estornado' };
 let examFilter = '';
+// mesma numeração do aluno: só publicadas, comuns + as do cargo (aula comum pode variar entre cargos: "2/3")
+const lessonNo = (x) => {
+  const ids = x.role_id ? [x.role_id] : data.roles.filter((r) => r.exam_id === x.exam_id).map((r) => r.id);
+  return [...new Set((ids.length ? ids : [null]).map((r) => data.topics.filter((y) => y.published && y.exam_id === x.exam_id && y.discipline === x.discipline && (!y.role_id || y.role_id === r)).findIndex((y) => y.id === x.id) + 1))].join('/');
+};
 
 const brl = (c) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const bars = (title, items) => {
@@ -236,7 +241,7 @@ const views = {
       const groups = [...Map.groupBy(shown, (x) => `${x.exam_id}|${x.discipline}`).values()];
       listBox.replaceChildren(...(groups.length ? groups.map((items) => el('section', { className: 'card' },
         el('h3', { textContent: `${items[0].discipline} · ${examName(items[0].exam_id)}` }),
-        ...rows(items.map((x, i) => [el('span', { className: 'grow' }, el('b', { textContent: `${i + 1}. ${x.title}` }), topicStatus(x),
+        ...rows(items.map((x) => [el('span', { className: 'grow' }, el('b', { textContent: `${x.published ? `${lessonNo(x)}. ` : ''}${x.title}` }), topicStatus(x),
           el('small', { className: 'muted', textContent: ` ${roleName(x.role_id)}${x.published && x.published_at ? ` · postada em ${date(x.published_at)}` : ''}${x.is_free_sample ? ' · amostra grátis' : ''}` })),
           button('Conteúdo e publicação', () => review(x.id), '', 'Abrindo…'), button('Editar dados', () => show(x)),
           remove(`/topics/${x.id}`, `Excluir a aula "${x.title}"? Questões, materiais e o progresso dos alunos nela serão apagados.`)])))) : [el('p', { className: 'card muted', textContent: 'Nenhuma aula cadastrada neste concurso.' })]));
@@ -315,7 +320,6 @@ const block = (title, help, ...kids) => el('section', { className: 'block' }, el
 
 async function review(id) {
   const t = await api(`/topics/${id}`);
-  const position = data.topics.filter((x) => x.exam_id === t.exam_id && x.discipline === t.discipline).findIndex((x) => x.id === t.id) + 1;
   const text = form([['content_md', 'Texto da aula', 'area', t.content_md, { ph: '## Subtítulo\n\nExplique o assunto aqui.\n\n- item de lista\n**trecho em negrito**', help: 'Use ## para subtítulo, - para item de lista e **texto** para negrito.' }],
     ['source_note', 'Fonte oficial consultada', 'text', t.source_note, { ph: 'Ex.: Lei Orgânica do Município, art. 10 a 15', help: 'Registro interno de onde o conteúdo foi conferido.' }],
     ['is_free_sample', 'Liberar como amostra grátis', 'checkbox', t.is_free_sample],
@@ -351,7 +355,7 @@ async function review(id) {
   const shortcuts = el('div', { className: 'steps-nav' }, ...['Fontes', 'Gerar com IA', 'Texto e publicação', 'Materiais', 'Questões'].map((name, i) => nav(name, () => blocks[i].scrollIntoView({ behavior: 'smooth' }))));
   main.replaceChildren(nav('‹ Voltar para as aulas', () => { tab = 'Aulas'; show(); }),
     el('p', { className: 'muted', textContent: `${examName(t.exam_id)} · ${roleName(t.role_id)} · ${t.discipline}` }),
-    el('h1', { textContent: `Aula ${position}: ${t.title}` }),
+    el('h1', { textContent: t.published ? `Aula ${lessonNo(data.topics.find((x) => x.id === t.id))}: ${t.title}` : `Rascunho: ${t.title}` }),
     el('p', {}, topicStatus({ ...t, has_content: t.content_md }), ...(t.published && t.published_at ? [el('small', { className: 'muted', textContent: ` Postada em ${date(t.published_at)}` })] : [])),
     shortcuts, ...blocks);
 }
@@ -461,16 +465,34 @@ async function pageEditor(id, auto = false) {
     ['intro', 'Texto de apresentação', 'area', c.intro, { ph: 'Resumo do concurso em 2 ou 3 frases' }],
     ['info', 'Destaques', 'area', unpairs(c.info), { ph: 'Vagas: 120\nInscrição: R$ 80,00', help: 'Um por linha, no formato "Nome: valor". Viram os quadros no topo da página.' }],
     ['dates', 'Cronograma', 'area', unpairs(c.dates), { ph: 'Inscrições: 05/01 a 05/02\nProva: 22/03', help: 'Um por linha, no formato "Evento: data".' }],
-    ['stages', 'Etapas do concurso', 'area', c.stages.join('\n'), { ph: 'Prova objetiva\nProva de títulos', help: 'Uma etapa por linha.' }]];
+    ['stages', 'Etapas do concurso', 'area', c.stages.join('\n'), { ph: 'Prova objetiva\nProva de títulos', help: 'Uma etapa por linha.' }],
+    { section: 'Inscrição e prova' },
+    ['reg_period', 'Período de inscrição', 'text', c.registration?.period, { ph: '05/01/2027 a 05/02/2027' }],
+    ['reg_site', 'Site de inscrição', 'text', c.registration?.site, { ph: 'https://…' }],
+    ['reg_how', 'Como se inscrever', 'area', c.registration?.how],
+    ['reg_exemption', 'Isenção da taxa', 'area', c.registration?.exemption],
+    ['exam_date', 'Data da prova', 'text', c.exam?.date, { ph: '22/03/2027' }], ['exam_time', 'Horário', 'text', c.exam?.time, { ph: '8h às 12h' }],
+    ['exam_duration', 'Duração', 'text', c.exam?.duration, { ph: '4 horas' }], ['exam_place', 'Local', 'text', c.exam?.place],
+    { section: 'Regras' },
+    ...[['alerts', 'Pontos de atenção', 'O que mais elimina ou prejudica o candidato.'], ['rules', 'O que levar e o que não pode', ''], ['approval', 'Critérios de aprovação', ''], ['tiebreak', 'Critérios de desempate', 'Na ordem do edital.']]
+      .map(([k, label, help]) => [k, label, 'area', (c[k] ?? []).join('\n'), { help: `${help} Um item por linha.`.trim() }]),
+    ['validity', 'Validade do concurso', 'text', c.validity, { ph: '2 anos, prorrogáveis por igual período' }]];
   for (const r of roles) {
     const x = c.roles.find((y) => String(y.role_id) === String(r.id)) ?? {};
     fields.push({ section: `Cargo: ${r.title}` },
-      ...[['vacancies', 'Vagas', 'Ex.: 10 + cadastro reserva'], ['salary', 'Salário', 'Ex.: R$ 2.500,00'], ['workload', 'Carga horária', 'Ex.: 40 horas semanais'], ['requirements', 'Requisitos', 'Ex.: Ensino médio completo']].map(([k, label, ph]) => [`${k}_${r.id}`, label, 'text', x[k], { ph }]),
+      ...[['vacancies', 'Vagas', 'Ex.: 10'], ['reserve', 'Cadastro reserva', 'Ex.: 20'], ['salary', 'Salário', 'Ex.: R$ 2.500,00'], ['workload', 'Carga horária', 'Ex.: 40 horas semanais'], ['requirements', 'Requisitos', 'Ex.: Ensino médio completo'], ['fee', 'Taxa de inscrição', 'Ex.: R$ 80,00'], ['regime', 'Regime', 'Ex.: Estatutário']].map(([k, label, ph]) => [`${k}_${r.id}`, label, 'text', x[k], { ph }]),
+      [`duties_${r.id}`, 'Atribuições', 'area', (x.duties ?? []).join('\n'), { help: 'Uma por linha.' }],
+      [`tests_${r.id}`, 'Quadro de provas', 'area', (x.tests ?? []).map((t) => [t.discipline, t.questions, t.weight, t.points].join(' | ')).join('\n'), { ph: 'Língua Portuguesa | 10 | 2 | 20', help: 'Uma disciplina por linha: nome | questões | peso | pontos.' }],
       [`syllabus_${r.id}`, 'Conteúdo programático', 'area', unsyllabus(x.syllabus), { ph: '## Língua Portuguesa\n- Interpretação de texto\n- Crase', help: 'Use "## " antes de cada disciplina e "- " antes de cada assunto.' }]);
   }
   fields.push({ section: 'Publicação' }, ['published', 'Publicar esta página (conferi com o edital)', 'checkbox', published]);
-  const read = (d) => ({ intro: d.intro, info: pairs(d.info), dates: pairs(d.dates), stages: d.stages.split('\n').filter((l) => l.trim()),
-    roles: roles.map((r) => ({ role_id: Number(r.id), vacancies: d[`vacancies_${r.id}`], salary: d[`salary_${r.id}`], workload: d[`workload_${r.id}`], requirements: d[`requirements_${r.id}`], syllabus: syllabus(d[`syllabus_${r.id}`]) })) });
+  const lines = (t) => t.split('\n').map((l) => l.trim()).filter(Boolean);
+  const table = (t) => lines(t).map((l) => { const [discipline, questions = '', weight = '', points = ''] = l.split('|').map((v) => v.trim()); return { discipline, questions, weight, points }; });
+  const read = (d) => ({ registration: { period: d.reg_period, site: d.reg_site, how: d.reg_how, exemption: d.reg_exemption },
+    exam: { date: d.exam_date, time: d.exam_time, place: d.exam_place, duration: d.exam_duration },
+    alerts: lines(d.alerts), rules: lines(d.rules), approval: lines(d.approval), tiebreak: lines(d.tiebreak), validity: d.validity, intro: d.intro, info: pairs(d.info), dates: pairs(d.dates), stages: d.stages.split('\n').filter((l) => l.trim()),
+    roles: roles.map((r) => ({ role_id: Number(r.id), vacancies: d[`vacancies_${r.id}`], salary: d[`salary_${r.id}`], workload: d[`workload_${r.id}`], requirements: d[`requirements_${r.id}`],
+      reserve: d[`reserve_${r.id}`], fee: d[`fee_${r.id}`], regime: d[`regime_${r.id}`], duties: lines(d[`duties_${r.id}`]), tests: table(d[`tests_${r.id}`]), syllabus: syllabus(d[`syllabus_${r.id}`]) })) });
   const f = form(fields, 'Salvar página', async (d) => { await api(`/exams/${id}/page`, 'PUT', { content: read(d), published: d.published }); await pageEditor(id); say('Página salva.'); });
   const preview = el('div');
   main.replaceChildren(nav('‹ Voltar aos concursos', () => show()), el('h1', { textContent: `Página do concurso: ${data.exams.find((x) => x.id === id)?.title ?? ''}` }),
@@ -538,8 +560,8 @@ async function start() {
   if (!me.authenticated) return login();
   out.hidden = false;
   if (!me.is_admin) {
-    main.replaceChildren(el('div', { className: 'card' }, el('h1', { textContent: 'Esta conta não é administradora' }),
-      el('p', { textContent: `Você entrou como ${me.email}. No Render, defina a variável ADMIN_EMAIL com esse e-mail e faça um novo deploy.` })));
+    main.replaceChildren(el('div', { className: 'card' }, el('h1', { textContent: 'Acesso restrito à equipe' }),
+      el('p', { textContent: `A conta ${me.email} não tem permissão para abrir o painel. Seus cursos continuam disponíveis na área do aluno. Se você é da equipe, saia e entre com a conta de administrador.` }), el('a', { className: 'btn', href: '/#/inicio', textContent: 'Ir para meus cursos' })));
     return;
   }
   main.replaceChildren(el('p', { className: 'wait', textContent: 'Carregando o painel…' }));
