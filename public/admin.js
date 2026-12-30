@@ -6,7 +6,7 @@ const out = document.querySelector('#out');
 const say = (t, type = 'ok') => toast(t, type);
 const warn = (t) => { toast(t, 'warn'); };
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
-const ERRORS = { no_citations: 'Esta aula não tem fontes citadas. Adicione as referências manualmente.', references_failed: 'Não foi possível sugerir as referências.', not_approved: 'Revise e salve a aula antes de gerar os flashcards.', cards_failed: 'Não foi possível gerar os flashcards. Tente de novo.', review_key: 'Falta a variável GEMINI_API_KEY no servidor.', review_failed: 'A revisão falhou. Confira se a aula tem texto e tente de novo.', search_failed: 'Não foi possível concluir a busca. Confira o modelo de busca (SEARCH_MODEL) e tente de novo.', ai_busy: 'A IA está sobrecarregada agora. Aguarde alguns minutos e tente de novo, ou escolha outro modelo.', not_found: 'Item não encontrado ou não pode ser excluído nesta situação.', no_notice: 'Anexe o PDF do edital ao concurso primeiro.', locked: 'Acesso negado.', forbidden: 'Esta conta não tem permissão de administrador.', page_failed: 'A IA não conseguiu gerar a página. Tente de novo ou preencha à mão.', has_sales: 'Não dá para excluir: há vendas ou pedidos ligados. Despublique em vez de excluir.', invalid_source: 'Não consegui ler esse link. Use um endereço https público, ou envie o PDF ou cole o texto.', no_sources: 'Adicione pelo menos uma fonte antes de gerar.', sources_too_big: 'Os PDFs somam mais de 14 MB. Remova algum.', gemini_missing: 'Crie a variável GEMINI_API_KEY no Render.', gemini_config: 'O Gemini recusou a chamada. Confira a chave e o modelo.', invalid_youtube: 'Link do YouTube não reconhecido.', storage_missing: 'Sem o R2 configurado, o limite é 8 MB. Para vídeos, use um link do YouTube.', invalid_credentials: 'E-mail ou senha incorretos.', rate_limited: 'Muitas tentativas. Aguarde alguns minutos.', not_allowed: 'Ação não permitida. Para publicar, a aula precisa ter pelo menos uma questão; para excluir uma questão, a aula precisa estar despublicada.', invalid_pdf: 'O arquivo não é um PDF válido.', unpublish_first: 'Despublique a aula antes de gerar de novo.' };
+const ERRORS = { coverage_missing: 'As fontes gerais não cobrem esta aula. Adicione fontes específicas. Os itens em falta estão em Aulas, na geração em lote.', ai_quota: 'O limite de pedidos deste modelo foi atingido (por minuto ou por dia). Aguarde alguns minutos; se continuar, tente amanhã. Na busca de fontes, o modelo vem da variável SEARCH_MODEL.', no_citations: 'Esta aula não tem fontes citadas. Adicione as referências manualmente.', references_failed: 'Não foi possível sugerir as referências.', not_approved: 'Revise e salve a aula antes de gerar os flashcards.', cards_failed: 'Não foi possível gerar os flashcards. Tente de novo.', review_key: 'Falta a variável GEMINI_API_KEY no servidor.', review_failed: 'A revisão falhou. Confira se a aula tem texto e tente de novo.', search_failed: 'Não foi possível concluir a busca. Confira o modelo de busca (SEARCH_MODEL) e tente de novo.', ai_busy: 'A IA está sobrecarregada agora. Aguarde alguns minutos e tente de novo, ou escolha outro modelo.', not_found: 'Item não encontrado ou não pode ser excluído nesta situação.', no_notice: 'Anexe o PDF do edital ao concurso primeiro.', locked: 'Acesso negado.', forbidden: 'Esta conta não tem permissão de administrador.', page_failed: 'A IA não conseguiu gerar a página. Tente de novo ou preencha à mão.', has_sales: 'Não dá para excluir: há vendas ou pedidos ligados. Despublique em vez de excluir.', invalid_source: 'Não consegui ler esse link. Use um endereço https público, ou envie o PDF ou cole o texto.', no_sources: 'Adicione pelo menos uma fonte antes de gerar.', sources_too_big: 'Os PDFs somam mais de 14 MB. Remova algum.', gemini_missing: 'Crie a variável GEMINI_API_KEY no Render.', gemini_config: 'O Gemini recusou a chamada. Confira a chave e o modelo.', invalid_youtube: 'Link do YouTube não reconhecido.', storage_missing: 'Sem o R2 configurado, o limite é 8 MB. Para vídeos, use um link do YouTube.', invalid_credentials: 'E-mail ou senha incorretos.', rate_limited: 'Muitas tentativas. Aguarde alguns minutos.', not_allowed: 'Ação não permitida. Para publicar, a aula precisa ter pelo menos uma questão; para excluir uma questão, a aula precisa estar despublicada.', invalid_pdf: 'O arquivo não é um PDF válido.', unpublish_first: 'Despublique a aula antes de gerar de novo.' };
 
 async function request(path, method = 'GET', body) {
   let res;
@@ -271,6 +271,7 @@ const views = {
       if (t.id) { await home(); say('Aula atualizada.'); } else { data = await api('/overview'); await review(id); say('Aula criada. Agora adicione o conteúdo.'); }
     });
     required(f, 'examId', 'discipline', 'title');
+    f.classList.add('lesson-form');
     // o cargo depende do concurso escolhido
     const exam = f.querySelector('[name=examId]');
     const role = f.querySelector('[name=roleId]');
@@ -297,9 +298,9 @@ const views = {
     filter.value = String(examFilter);
     filter.onchange = () => { examFilter = filter.value; draw(); };
     draw();
-    return [...(t.id ? [] : [hint('Passo a passo: 1) crie a aula; 2) adicione as fontes e gere o texto (ou escreva); 3) revise e publique.')]),
-      ...(t.id ? [] : [bulk()]),
-      editing(t, t.id ? t.title : 'Nova aula'), f, ...cancel(t),
+    return [...(t.id ? [] : [hint('Cadastre as fontes gerais, crie as aulas (em lote ou uma a uma), revise e publique. Fontes específicas de cada aula são opcionais.')]),
+      ...(t.id ? [editing(t, t.title), f, ...cancel(t)] : [general(), bulk(),
+        el('details', { className: 'card step' }, el('summary', { textContent: '3. Criar uma aula manualmente' }), f)]),
       el('h2', { textContent: `Aulas cadastradas (${data.topics.length})` }), wrap('Mostrar aulas de', filter), listBox];
   },
   'Opções das listas'(old = {}) {
@@ -321,9 +322,14 @@ const views = {
       list('Modelos salvos', data.prompts.map((x) => [x.discipline, button('Editar', () => show(x)), confirmed('Excluir', `Excluir o modelo de "${x.discipline}"?`, () => save('/prompts', { discipline: x.discipline }, 'DELETE'))]))];
   },
   'Gerações por IA'() {
+    const state = el('div', { className: 'card' });
+    api('/ai-status').then(({ blocks, paid }) => state.replaceChildren(el('h3', { textContent: 'Situação dos modelos' }),
+      hint(paid ? 'Conta paga configurada como reserva.' : 'Somente a conta gratuita.'),
+      ...(blocks.length ? blocks.map((b) => el('p', { textContent: `${b.model} (${b.account}): em espera até ${new Date(b.until).toLocaleString('pt-BR')} · ${b.reason}` })) : [hint('Nenhum modelo em espera.')])))
+      .catch((err) => state.replaceChildren(hint(err.message)));
     const f = form([['model', 'Modelo do Gemini', [['', `Padrão do servidor (${data.ai.fallback})`], ...data.ai.models.map((m) => [m, m])], data.ai.model,
       { help: 'Vale para as próximas gerações: aulas, páginas do concurso e do cargo e resumos dos alunos.' }]], 'Salvar modelo', (d) => save('/ai-model', d, 'PUT'));
-    return [hint('Escolha o modelo da IA e acompanhe os pedidos de texto.'), f, list('Pedidos de geração', data.jobs.map((j) => [`${topicName(j.topic_id)} · ${JOB[j.status] ?? j.status} · ${j.attempts} tentativa(s) ${j.last_error ?? ''}`,
+    return [hint('Escolha o modelo da IA e acompanhe os pedidos de texto.'), f, state, list('Pedidos de geração', data.jobs.map((j) => [`${topicName(j.topic_id)} · ${JOB[j.status] ?? j.status} · ${j.attempts} tentativa(s) ${j.last_error ?? ''}`,
       ...(['pending', 'failed', 'retry'].includes(j.status) ? [button('Gerar agora', () => generate(j.id), 'ghost', 'Gerando…')] : []),
       button('Abrir aula', () => review(j.topic_id), 'ghost', 'Abrindo…'),
       ...(j.status === 'running' ? [] : [confirmed('Excluir', 'Excluir este pedido de geração?', () => save(`/jobs/${j.id}`, undefined, 'DELETE'))])]))];
@@ -489,8 +495,13 @@ function bulk() {
         show(); say('Aulas na fila. Elas serão geradas aos poucos, como rascunho para revisão.');
       }, '', 'Criando…'));
   }, 'Lendo o edital…');
+  const title = el('summary', { textContent: '2. Gerar aulas em lote pelo edital' });
+  const shell = el('details', { className: 'card step' }, title, f, preview, status);
   const refresh = () => api('/auto').then(({ items }) => {
     const waiting = items.filter((x) => !x.held);
+    const held = items.length - waiting.length;
+    title.textContent = `2. Gerar aulas em lote pelo edital${held ? ` · ⚠ ${held} aguardando você` : ''}`;
+    if (held) shell.open = true;
     status.replaceChildren(...(waiting.length ? [hint(`Na fila de preparação: ${waiting.length}`)] : []),
       ...waiting.filter((x) => x.last_error).map((x) => hint(`${x.title}: ${x.last_error}${x.attempts >= 4 ? ' (parou após 4 tentativas)' : ''}`)),
       ...items.filter((x) => x.held).map((x) => {
@@ -504,7 +515,7 @@ function bulk() {
       }), button('Atualizar fila', refresh));
   }).catch((err) => status.replaceChildren(hint(err.message)));
   refresh();
-  return el('details', { className: 'card' }, el('summary', { textContent: 'Gerar aulas em lote pelo edital' }), f, preview, status);
+  return shell;
 }
 
 function finder(id, t) {
@@ -621,6 +632,40 @@ function citations(id) {
 }
 
 const kindOf = (x) => (x.url ? 'Link' : x.mime === 'application/pdf' ? 'PDF' : 'Texto');
+function sourceAdder(save, remove) {
+  const file = el('input', { type: 'file', accept: 'application/pdf' });
+  const f = form([['url', 'Link de uma página ou PDF', 'url', '', { ph: 'https://…' }], ['text', 'Ou cole um texto', 'area', '']], 'Adicionar fonte', async ({ url, text }) => {
+    const pdf = file.files[0];
+    if ([url, text.trim(), pdf].filter(Boolean).length !== 1) return warn('Preencha apenas uma opção: link, texto ou PDF.');
+    if (pdf && pdf.size > 8 * 1024 * 1024) return warn('O PDF passa de 8 MB.');
+    const created = await save(url ? { url } : pdf ? { title: pdf.name.slice(0, 150) } : { text });
+    if (pdf && !(await upload(`/api/admin/sources/${created.id}/data`, 'application/pdf', pdf)).ok) { await api(`/sources/${created.id}`, 'DELETE'); return say('O PDF não foi aceito.', 'error'); }
+    f.reset();
+    await remove();
+    say('Fonte adicionada.');
+  }, 'Lendo a fonte…');
+  f.lastChild.before(wrap('Ou envie um PDF (até 8 MB)', file));
+  return f;
+}
+
+function general() {
+  const names = lookup('discipline');
+  const select = el('select', {}, ...names.map(([value, textContent]) => el('option', { value, textContent })));
+  select.setAttribute('aria-label', 'Disciplina');
+  const items = el('div');
+  const load = async () => {
+    if (!select.value) return items.replaceChildren(hint('Escolha a disciplina.'));
+    const { sources: found } = await api(`/discipline-sources?discipline=${encodeURIComponent(select.value)}`);
+    items.replaceChildren(list('Fontes gerais', found.map((x) => [x.title, el('a', { href: `/api/admin/sources/${x.id}`, target: '_blank', textContent: 'Conferir conteúdo' }),
+      confirmed('Remover', 'Remover esta fonte de todas as aulas da disciplina?', async () => { await api(`/sources/${x.id}`, 'DELETE'); await load(); }, 'Removendo…')]), 'Nenhuma fonte ainda.'));
+  };
+  select.onchange = () => load().catch((err) => say(err.message, 'error'));
+  load().catch(() => {});
+  const add = sourceAdder((body) => { if (!select.value) throw new Error('Escolha a disciplina.'); return api('/discipline-sources', 'POST', { discipline: select.value, ...body }); }, load);
+  return el('details', { className: 'card step' }, el('summary', { textContent: '1. Fontes gerais da disciplina' }),
+    hint('Servem de base para todas as aulas da disciplina, em qualquer concurso.'), wrap('Disciplina', select), items, add);
+}
+
 function sources(id, t) {
   const file = el('input', { type: 'file', accept: 'application/pdf' });
   const add = form([['url', 'Link de uma página ou PDF', 'url', '', { ph: 'https://www.planalto.gov.br/…', help: 'Use páginas públicas com endereço https.' }], ['text', 'Ou cole um texto', 'area', '', { ph: 'Cole aqui o trecho da lei, apostila ou anotação (sem e-mails ou CPF)' }]], 'Adicionar fonte', async ({ url, text }) => {
@@ -632,7 +677,7 @@ function sources(id, t) {
     await reload(id); say('Fonte adicionada. Use "Conferir conteúdo" para ver o que a IA vai ler.');
   }, 'Lendo a fonte…');
   add.lastChild.before(wrap('Ou envie um PDF (até 8 MB)', file));
-  return [list('Fontes desta aula', t.sources.map((x) => [`${kindOf(x)}: ${x.title}`, el('a', { href: `/api/admin/sources/${x.id}`, target: '_blank', textContent: 'Conferir conteúdo' }),
+  return [list('Fontes específicas desta aula (opcionais)', t.sources.map((x) => [`${kindOf(x)}: ${x.title}`, el('a', { href: `/api/admin/sources/${x.id}`, target: '_blank', textContent: 'Conferir conteúdo' }),
     confirmed('Remover', 'Remover esta fonte?', async () => { await api(`/sources/${x.id}`, 'DELETE'); await reload(id); say('Fonte removida.'); }, 'Removendo…')]), 'Nenhuma fonte ainda.'), finder(id, t), add];
 }
 
