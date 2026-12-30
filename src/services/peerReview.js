@@ -1,3 +1,4 @@
+import { aiFetch } from './aiRouter.js';
 import { createHash } from 'node:crypto';
 import { pool } from '../db/pool.js';
 import * as repo from '../repositories/adminRepository.js';
@@ -25,7 +26,7 @@ export async function reviewTopic(topicId) {
   if (cited?.length) content.push({ text: `CITAÇÕES FEITAS PELO GERADOR (confira se cada trecho citado sustenta o parágrafo):\n${JSON.stringify(cited.map((p) => ({ paragrafo: p.text, trechos: p.ids })))}` });
   const questions = t.questions.map((q) => ({ question: q.num, statement: q.statement, options: q.options, answer: q.answer, comment: q.comment }));
   content.push({ text: `AULA: ${t.title}\n${t.content_md}\n\nQUESTÕES:\n${JSON.stringify(questions)}` });
-  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
+  const res = await aiFetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
     method: 'POST', signal: AbortSignal.timeout(240_000),
     headers: { 'content-type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
     body: JSON.stringify({ systemInstruction: { parts: [{ text: RULES }] }, contents: [{ role: 'user', parts: content }],

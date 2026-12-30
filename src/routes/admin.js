@@ -26,6 +26,10 @@ import { report } from '../repositories/metricsRepository.js';
 import { cardsOf, saveCards, makeCards } from '../services/flashcards.js';
 import { referencesOf, saveReferences, suggestReferences } from '../services/references.js';
 import { planText } from '../services/lessonPlan.js';
+import { sourceScope } from '../services/coverage.js';
+import { ensureChunks } from '../services/chunks.js';
+import { makePlan } from '../services/lessonPlan.js';
+import { blocks } from '../services/aiRouter.js';
 import { readLink } from '../services/linkReader.js';
 import { createWorker, DEFAULT_PROMPT, FORMAT, PROMPT_VERSION } from '../services/generationWorkerService.js';
 
@@ -33,9 +37,10 @@ export async function enqueueTopic({ topicId, sourceText = '', instructions }) {
   const t = await repo.topicForJob(topicId);
   if (!t) throw new HttpError(404, 'not_found');
   if (t.published) throw new HttpError(409, 'unpublish_first');
-  const sources = await prompts.sources(topicId);
+  await ensureChunks(topicId); // PDF já dividido vai como texto e não pesa no limite
+  const sources = await prompts.allSources(topicId);
   if (!sourceText && !sources.length) throw new HttpError(400, 'no_sources');
-  if (sources.filter((x) => x.mime === 'application/pdf').reduce((n, x) => n + x.size, 0) > 14e6) throw new HttpError(400, 'sources_too_big');
+  if (sources.filter((x) => x.mime === 'application/pdf' && !x.chunked).reduce((n, x) => n + x.size, 0) > 14e6) throw new HttpError(400, 'sources_too_big');
   const text = instructions || (await prompts.forTopic(topicId))?.instructions || DEFAULT_PROMPT;
   const sourceHash = createHash('sha256').update(JSON.stringify([sourceText, text, sources.map((x) => x.hash)])).digest('hex');
   const key = cacheKey({ examId: t.exam_id, roleId: t.role_id, topicSlug: t.slug, promptVersion: PROMPT_VERSION, sourceHash });
@@ -95,7 +100,7 @@ const ai = (fn) => async (req, res) => {
   if (!env.GEMINI_API_KEY) return res.status(400).json({ error: 'gemini_missing' });
   try { return res.json(await fn(req.body ?? {}, req.params)); } catch (err) {
     req.log.error({ err }, 'chamada de IA falhou');
-    return res.status(502).json({ error: [429, 503].includes(err.status) ? 'ai_busy' : 'search_failed' });
+    return res.status(502).json({ error: err.status === 429 ? 'ai_quota' : err.status === 503 ? 'ai_busy' : 'search_failed' });
   }
 };
 admin.post('/syllabus/split', ai(async ({ discipline, text }) => ({ lessons: await splitSyllabus(String(discipline).slice(0, 150), String(text).slice(0, 20000)) })));
@@ -158,6 +163,31 @@ admin.post('/auto/:id', validate(s.byId), async (req, res) => {
   await repo.audit(req.userId, `POST ${req.path}`);
   res.json({ ok: true });
 });
+const titleOf = ({ title, url, text }) => (title || (url ? url.replace(/^https?:\/\/(www\.)?/, '') : text ? text.replace(/\s+/g, ' ') : 'PDF enviado')).slice(0, 150);
+admin.get('/discipline-sources', async (req, res) => res.json({ sources: await prompts.disciplineSources(String(req.query.discipline ?? '')) }));
+admin.post('/discipline-sources', async (req, res) => {
+  const { discipline, title, url, text } = req.body ?? {};
+  if (!String(discipline ?? '').trim() || (url && !/^https:\/\//.test(url))) throw new HttpError(400, 'validation_error');
+  const content = url ? await readLink(String(url)) : text ? { mime: 'text/plain', data: Buffer.from(String(text)) } : { mime: 'application/pdf' };
+  const made = await prompts.addDisciplineSource(String(discipline).slice(0, 150), { title: titleOf({ title, url, text }), url, ...content });
+  await repo.audit(req.userId, 'POST /discipline-sources');
+  res.json(made);
+});
+// geração manual só com fontes gerais: confere antes se elas bastam
+admin.post('/jobs', async (req, _res, next) => {
+  const topicId = Number(req.body?.topicId);
+  if (!topicId || !env.GEMINI_API_KEY) return next();
+  const { own, general } = await sourceScope(topicId);
+  if (own || !general) return next();
+  const t = (await pool.query('SELECT title, published FROM topics WHERE id = $1', [topicId])).rows[0];
+  if (!t || t.published) return next();
+  const plan = await makePlan(topicId, t.title).catch((err) => { throw new HttpError(502, [429, 503].includes(err.status) ? 'ai_busy' : 'search_failed'); });
+  if (!plan.missing.length) return next();
+  await pool.query(`INSERT INTO auto_queue (topic_id, excerpt, held, plan) VALUES ($1,$2,true,$3)
+    ON CONFLICT (topic_id) DO UPDATE SET held = true, plan = $3`, [topicId, t.title, JSON.stringify(plan)]);
+  throw new HttpError(409, 'coverage_missing');
+});
+admin.get('/ai-status', async (_req, res) => res.json({ blocks: await blocks(), paid: Boolean(process.env.GEMINI_PAID_API_KEY) }));
 admin.post('/jobs', validate(s.job), route(({ body }) => enqueueTopic(body)));
 admin.post('/jobs/:id/retry', validate(s.byId), route(async ({ params }) => found(await repo.retryJob(params.id))));
 admin.post('/jobs/:id/run', validate(s.byId), async (req, res) => {

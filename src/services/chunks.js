@@ -23,7 +23,7 @@ async function ocr(data) {
 
 // divide só o que ainda não foi dividido; fonte reenviada é outra fonte, então os IDs não mudam de sentido
 export async function ensureChunks(topicId) {
-  const todo = (await pool.query(`SELECT id, mime, data FROM lesson_sources s WHERE topic_id = $1 AND data IS NOT NULL AND title <> $2
+  const todo = (await pool.query(`SELECT id, mime, data FROM lesson_sources s WHERE (s.topic_id = $1 OR s.discipline = (SELECT discipline FROM topics WHERE id = $1)) AND data IS NOT NULL AND title <> $2
     AND NOT EXISTS (SELECT 1 FROM source_chunks c WHERE c.source_id = s.id)`, [topicId, EXCERPT])).rows;
   for (const source of todo) {
     let pages = await pagesOf(source);
@@ -40,8 +40,8 @@ export async function labeledSources(topicId) {
   await ensureChunks(topicId);
   const rows = (await pool.query(`SELECT s.id AS source_id, s.title, s.mime, s.data, c.id, c.page, c.content,
       ts_rank(to_tsvector('portuguese', coalesce(c.content, '')), replace(plainto_tsquery('portuguese', t.title)::text, '&', '|')::tsquery) AS rank
-    FROM lesson_sources s JOIN topics t ON t.id = s.topic_id LEFT JOIN source_chunks c ON c.source_id = s.id
-    WHERE s.topic_id = $1 AND s.data IS NOT NULL ORDER BY s.id, c.id`, [topicId])).rows;
+    FROM lesson_sources s JOIN topics t ON t.id = s.topic_id OR t.discipline = s.discipline LEFT JOIN source_chunks c ON c.source_id = s.id
+    WHERE t.id = $1 AND s.data IS NOT NULL ORDER BY s.id, c.id`, [topicId])).rows;
   let total = 0;
   const keep = new Set([...rows].filter((r) => r.id).sort((a, b) => b.rank - a.rank).filter((r) => (total += r.content.length) <= LIMIT).map((r) => r.id));
   const out = new Map();

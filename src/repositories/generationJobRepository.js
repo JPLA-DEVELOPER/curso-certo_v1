@@ -48,7 +48,7 @@ export const save = (job, content) => withTransaction(async (db) => {
   const topic = await one(`SELECT published, EXISTS (SELECT 1 FROM question_attempts a JOIN questions q ON q.id = a.question_id WHERE q.topic_id = t.id) AS used
     FROM topics t WHERE id = $1 FOR UPDATE`, [job.topic_id], db);
   if (!topic || topic.published || topic.used) return 'topic_in_use';
-  const ids = (await db.query('SELECT c.id FROM source_chunks c JOIN lesson_sources s ON s.id = c.source_id WHERE s.topic_id = $1', [job.topic_id])).rows;
+  const ids = (await db.query('SELECT c.id FROM source_chunks c JOIN lesson_sources s ON s.id = c.source_id WHERE (s.topic_id = $1 OR s.discipline = (SELECT discipline FROM topics WHERE id = $1))', [job.topic_id])).rows;
   const { markdown, paragraphs } = extract(content.summary_md, new Set(ids.map((r) => `c${r.id}`)));
   await db.query('UPDATE topics SET citations_json = $2 WHERE id = $1', [job.topic_id, ids.length ? JSON.stringify(paragraphs) : null]);
   await db.query('UPDATE topics SET content_md = $2, source_note = $3, blocks_json = $4, flashcards_json = NULL, references_json = NULL, reviewed_at = NULL WHERE id = $1', [job.topic_id, markdown, strip(content.source_note),

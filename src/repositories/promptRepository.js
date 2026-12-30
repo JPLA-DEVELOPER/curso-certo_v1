@@ -12,3 +12,9 @@ export const addSource = async (topicId, s) => (await rows('INSERT INTO lesson_s
   [topicId, s.title, s.url ?? null, s.mime, s.data ?? null]))[0] ?? null;
 export const setPdf = async (id, data) => (await rows("UPDATE lesson_sources SET data = $2 WHERE id = $1 AND mime = 'application/pdf' RETURNING id", [id, data]))[0] ?? null;
 export const removeSource = async (id) => (await rows('DELETE FROM lesson_sources WHERE id = $1 RETURNING id', [id]))[0] ?? null;
+const COLS = 'id, title, url, mime, discipline, octet_length(data) AS size, md5(data) AS hash';
+export const allSources = (topicId) => rows(`SELECT ${COLS}, EXISTS (SELECT 1 FROM source_chunks c WHERE c.source_id = s.id) AS chunked
+  FROM lesson_sources s WHERE (s.topic_id = $1 OR s.discipline = (SELECT discipline FROM topics WHERE id = $1)) AND data IS NOT NULL ORDER BY id`, [topicId]);
+export const disciplineSources = (discipline) => rows(`SELECT ${COLS} FROM lesson_sources WHERE discipline = $1 AND data IS NOT NULL ORDER BY id`, [discipline]);
+export const addDisciplineSource = async (discipline, s) => (await rows('INSERT INTO lesson_sources (discipline, title, url, mime, data) VALUES ($1,$2,$3,$4,$5) RETURNING id',
+  [discipline, s.title, s.url ?? null, s.mime, s.data ?? null]))[0];

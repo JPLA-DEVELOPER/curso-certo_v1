@@ -18,7 +18,7 @@ export async function saveReferences(id, list) {
 export async function suggestReferences(id) {
   const used = (await pool.query(`SELECT s.title, s.url, left(string_agg(c.content, ' ' ORDER BY c.id), 2000) AS start
     FROM lesson_sources s JOIN source_chunks c ON c.source_id = s.id
-    WHERE s.topic_id = $1 AND EXISTS (SELECT 1 FROM source_chunks u, topics t, jsonb_array_elements(t.citations_json) p
+    WHERE (s.topic_id = $1 OR s.discipline = (SELECT discipline FROM topics WHERE id = $1)) AND EXISTS (SELECT 1 FROM source_chunks u, topics t, jsonb_array_elements(t.citations_json) p
       WHERE t.id = $1 AND u.source_id = s.id AND p->'ids' ? ('c' || u.id))
     GROUP BY s.id ORDER BY s.id`, [id])).rows;
   if (!used.length) throw Object.assign(new Error('sem fontes citadas'), { code: 'no_citations' });

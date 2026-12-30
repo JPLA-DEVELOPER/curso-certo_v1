@@ -1,13 +1,15 @@
+import { aiFetch } from './aiRouter.js';
 import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
 import { pool } from '../db/pool.js';
 import * as jobs from '../repositories/generationJobRepository.js';
 import * as prompts from '../repositories/promptRepository.js';
 import { currentModel } from '../repositories/settingsRepository.js';
-import { createGemini } from './geminiClient.js';
+import { createGemini, retryBusy } from './geminiClient.js';
 import { createWorker } from './generationWorkerService.js';
 import { reviewNext } from './peerReview.js';
 import { makePlan, planText } from './lessonPlan.js';
+import { sourceScope } from './coverage.js';
 import { readLink } from './linkReader.js';
 
 // no plano gratuito, a busca na web não está disponível em todos os modelos
@@ -16,10 +18,13 @@ const BLOCKED = /libgen|z-?lib|annas-archive|pdfdrive|lelivros|baixelivros|brain
 const score = (host) => (/\.(gov|leg|jus|mp|def)\.br$/.test(host) ? 3 : /\.edu\.br$|(^|\.)(usp|unicamp|ufc|ufmg|ufrj)\.br$/.test(host) ? 2 : 1);
 
 async function ask(model, body) {
-  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+  const res = await aiFetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
     method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY }, body: JSON.stringify(body), signal: AbortSignal.timeout(60_000),
   });
-  if (!res.ok) throw Object.assign(new Error(`Gemini ${res.status}`), { status: res.status });
+  if (!res.ok) {
+    const reason = await res.json().then((b) => b.error?.message ?? '', () => '');
+    throw Object.assign(new Error(`Gemini ${res.status} (${model}) ${reason.slice(0, 400)}`), { status: res.status });
+  }
   return (await res.json()).candidates?.[0];
 }
 
@@ -33,7 +38,7 @@ export async function splitSyllabus(discipline, text) {
 }
 
 export async function searchSources(query) {
-  const out = await ask(SEARCH_MODEL, {
+  const out = await retryBusy((body) => ask(SEARCH_MODEL, body))({
     contents: [{ parts: [{ text: `Pesquise na web fontes confiáveis, em português do Brasil, priorizando livros e obras de autores renomados da área (cite autor e título), depois sites oficiais e universidades. Use só páginas de acesso legal, como editoras, bibliotecas e repositórios abertos, nunca cópias piratas. Pedido: ${query}` }] }],
     tools: [{ google_search: {} }],
   });
@@ -49,7 +54,9 @@ export async function searchSources(query) {
 async function prepare(item, enqueue) {
   const t = (await pool.query('SELECT title, discipline FROM topics WHERE id = $1', [item.topic_id])).rows[0];
   const have = await prompts.sources(item.topic_id);
-  if (!have.some((s) => s.url)) {
+  const { own, general } = await sourceScope(item.topic_id);
+  // a busca na internet só entra quando não há fonte nenhuma
+  if (!own && !general) {
     let added = 0;
     for (const found of await searchSources(`${t.discipline}: ${item.excerpt}`)) {
       if (added === 3) break;
@@ -64,7 +71,8 @@ async function prepare(item, enqueue) {
     await prompts.addSource(item.topic_id, { title: 'Trecho do edital', mime: 'text/plain', data: Buffer.from(`Cubra todos estes itens do edital: ${item.excerpt}`) });
   }
   let sourceText = '';
-  if (item.check_coverage || item.approve) {
+  // só com fontes gerais, a cobertura é sempre conferida
+  if (item.check_coverage || item.approve || (!own && general)) {
     const plan = await makePlan(item.topic_id, item.excerpt);
     // com lacuna ou com aprovação pedida, a aula espera o administrador
     if (item.approve || plan.missing.length) {

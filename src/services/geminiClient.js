@@ -1,9 +1,10 @@
+import { aiFetch } from './aiRouter.js';
 export class GeminiError extends Error {
   constructor(status, message, { retryAfterSeconds = 0, daily = false } = {}) {
     super(message); Object.assign(this, { status, retryAfterSeconds, daily });
   }
 }
-export function createGemini({ apiKey, model, fetchImpl = fetch }) {
+export function createGemini({ apiKey, model, fetchImpl = aiFetch }) {
   return async ({ system, prompt, files = [] }) => {
     const res = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
       method: 'POST', signal: AbortSignal.timeout(180_000),
