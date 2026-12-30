@@ -7,6 +7,7 @@ import { currentModel } from '../repositories/settingsRepository.js';
 import { createGemini } from './geminiClient.js';
 import { createWorker } from './generationWorkerService.js';
 import { reviewNext } from './peerReview.js';
+import { makePlan, planText } from './lessonPlan.js';
 import { readLink } from './linkReader.js';
 
 // no plano gratuito, a busca na web não está disponível em todos os modelos
@@ -62,17 +63,27 @@ async function prepare(item, enqueue) {
   if (!have.some((s) => s.title === 'Trecho do edital')) {
     await prompts.addSource(item.topic_id, { title: 'Trecho do edital', mime: 'text/plain', data: Buffer.from(`Cubra todos estes itens do edital: ${item.excerpt}`) });
   }
-  await enqueue({ topicId: item.topic_id });
+  let sourceText = '';
+  if (item.check_coverage || item.approve) {
+    const plan = await makePlan(item.topic_id, item.excerpt);
+    // com lacuna ou com aprovação pedida, a aula espera o administrador
+    if (item.approve || plan.missing.length) {
+      await pool.query('UPDATE auto_queue SET held = true, plan = $2, last_error = NULL WHERE topic_id = $1', [item.topic_id, JSON.stringify(plan)]);
+      return false;
+    }
+    sourceText = planText(plan.sections);
+  }
+  await enqueue({ topicId: item.topic_id, sourceText });
+  return true;
 }
 
 async function step(enqueue) {
   if (await jobs.reserveSlot(env.GEMINI_MIN_INTERVAL_MS)) {
     const item = (await pool.query(`UPDATE auto_queue SET attempts = attempts + 1, next_at = now() + interval '10 minutes'
-      WHERE topic_id = (SELECT topic_id FROM auto_queue WHERE next_at <= now() AND attempts < 4 ORDER BY created_at, topic_id FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING *`)).rows[0];
+      WHERE topic_id = (SELECT topic_id FROM auto_queue WHERE next_at <= now() AND attempts < 4 AND NOT held ORDER BY created_at, topic_id FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING *`)).rows[0];
     if (item) {
       try {
-        await prepare(item, enqueue);
-        await pool.query('DELETE FROM auto_queue WHERE topic_id = $1', [item.topic_id]);
+        if (await prepare(item, enqueue)) await pool.query('DELETE FROM auto_queue WHERE topic_id = $1', [item.topic_id]);
       } catch (err) {
         logger.error({ err, topicId: item.topic_id }, 'aula automática não preparada');
         // limite da API (429) ou sobrecarga (503) não gasta tentativa

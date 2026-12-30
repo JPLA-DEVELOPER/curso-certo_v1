@@ -60,3 +60,12 @@ test('fila no PostgreSQL: claim sem repetição e gravação para revisão', { s
   assert.deepEqual([topic.published, topic.questions.length], [false, 5]);
   await pool.end();
 });
+
+test('aula longa usa duas chamadas e junta o texto', async () => {
+  let out;
+  const f = fake({ cached: async () => undefined, cache: async () => {}, save: async (_j, c) => { out = c; return 'done'; }, claim: async () => ({ id: 1, topic_id: 1, cache_key: 'k', attempts: 0 }) });
+  const replies = [{ summary_md: 'a'.repeat(250), pending_sections: ['Fim'] }, { ...good, summary_md: 'b'.repeat(250) }];
+  assert.equal(await f.run(async () => JSON.stringify(replies.shift())), 'done');
+  assert.equal(f.calls.api, 2);
+  assert.ok(out.summary_md.startsWith('a') && out.summary_md.endsWith('b'));
+});

@@ -7,6 +7,7 @@ import { validate } from '../middlewares/validate.js';
 import * as repo from '../repositories/adminRepository.js';
 import * as jobs from '../repositories/generationJobRepository.js';
 import * as s from '../schemas/adminSchemas.js';
+import { partKey } from '../services/generationWorkerService.js';
 import { cacheKey } from '../services/generationService.js';
 import { randomUUID } from 'node:crypto';
 import * as landings from '../repositories/landingRepository.js';
@@ -21,6 +22,10 @@ import * as settings from '../repositories/settingsRepository.js';
 import { splitSyllabus, searchSources } from '../services/autoLessons.js';
 import { pool } from '../db/pool.js';
 import { reviewTopic as peerReview, lastReview } from '../services/peerReview.js';
+import { report } from '../repositories/metricsRepository.js';
+import { cardsOf, saveCards, makeCards } from '../services/flashcards.js';
+import { referencesOf, saveReferences, suggestReferences } from '../services/references.js';
+import { planText } from '../services/lessonPlan.js';
 import { readLink } from '../services/linkReader.js';
 import { createWorker, DEFAULT_PROMPT, FORMAT, PROMPT_VERSION } from '../services/generationWorkerService.js';
 
@@ -35,7 +40,7 @@ export async function enqueueTopic({ topicId, sourceText = '', instructions }) {
   const sourceHash = createHash('sha256').update(JSON.stringify([sourceText, text, sources.map((x) => x.hash)])).digest('hex');
   const key = cacheKey({ examId: t.exam_id, roleId: t.role_id, topicSlug: t.slug, promptVersion: PROMPT_VERSION, sourceHash });
   const job = await jobs.enqueue({ examId: t.exam_id, roleId: t.role_id, topicSlug: t.slug, topicId: t.id, sourceText, sourceHash, cacheKey: key, maxAttempts: env.GEMINI_MAX_ATTEMPTS, instructions: text });
-  if (job) await jobs.forget(key);
+  if (job) { await jobs.forget(key); await jobs.forget(partKey(key)); }
   return job ? { queued: true, id: job.id } : { queued: false };
 }
 const found = (v) => { if (!v) throw new HttpError(409, 'not_allowed'); return v; };
@@ -96,19 +101,62 @@ const ai = (fn) => async (req, res) => {
 admin.post('/syllabus/split', ai(async ({ discipline, text }) => ({ lessons: await splitSyllabus(String(discipline).slice(0, 150), String(text).slice(0, 20000)) })));
 admin.post('/search', ai(async ({ query }) => ({ results: await searchSources(String(query).slice(0, 1000)) })));
 admin.post('/auto', async (req, res) => {
-  const { topicId, excerpt } = req.body ?? {};
+  const { topicId, excerpt, check = true, approve = false } = req.body ?? {};
   if (!Number.isInteger(Number(topicId)) || !String(excerpt ?? '').trim()) throw new HttpError(400, 'validation_error');
-  await pool.query('INSERT INTO auto_queue (topic_id, excerpt) VALUES ($1, $2) ON CONFLICT (topic_id) DO UPDATE SET excerpt = $2, attempts = 0, next_at = now()', [Number(topicId), String(excerpt).slice(0, 4000)]);
+  await pool.query('INSERT INTO auto_queue (topic_id, excerpt, check_coverage, approve) VALUES ($1, $2, $3, $4) ON CONFLICT (topic_id) DO UPDATE SET excerpt = $2, check_coverage = $3, approve = $4, held = false, plan = NULL, attempts = 0, next_at = now()', [Number(topicId), String(excerpt).slice(0, 4000), Boolean(check), Boolean(approve)]);
   await repo.audit(req.userId, 'POST /auto');
   res.json({ ok: true });
 });
-admin.get('/auto', async (_req, res) => res.json({ items: (await pool.query('SELECT t.title, q.attempts, q.last_error FROM auto_queue q JOIN topics t ON t.id = q.topic_id ORDER BY q.created_at, q.topic_id')).rows }));
+admin.get('/auto', async (_req, res) => res.json({ items: (await pool.query('SELECT t.id, t.title, q.attempts, q.last_error, q.held, q.plan FROM auto_queue q JOIN topics t ON t.id = q.topic_id ORDER BY q.created_at, q.topic_id')).rows }));
 admin.get('/topics/:id/review', validate(s.byId), async (req, res) => res.json(await lastReview(req.valid.params.id)));
 admin.post('/topics/:id/review', validate(s.byId), async (req, res) => {
   try { res.json(await peerReview(req.valid.params.id)); } catch (err) {
     req.log.error({ err }, 'revisão por IA falhou');
     res.status(502).json({ error: err.code ?? ([429, 529].includes(err.status) ? 'ai_busy' : 'review_failed') });
   }
+});
+admin.get('/metrics', async (req, res) => res.set('Cache-Control', 'no-store').json(await report([1, 7, 30, 90, 365].includes(Number(req.query.days)) ? Number(req.query.days) : 30)));
+admin.get('/topics/:id/citations', validate(s.byId), async (req, res) => {
+  const paragraphs = (await pool.query('SELECT citations_json FROM topics WHERE id = $1', [req.valid.params.id])).rows[0]?.citations_json ?? [];
+  const ids = paragraphs.flatMap((p) => p.ids).map((id) => Number(id.slice(1)));
+  const chunks = (await pool.query(`SELECT c.id, c.page, c.content, s.title FROM source_chunks c JOIN lesson_sources s ON s.id = c.source_id WHERE c.id = ANY($1::bigint[])`, [ids])).rows;
+  res.json({ paragraphs, chunks: Object.fromEntries(chunks.map((c) => [`c${c.id}`, c])) });
+});
+admin.get('/topics/:id/flashcards', validate(s.byId), async (req, res) => res.json({ cards: await cardsOf(req.valid.params.id) }));
+admin.put('/topics/:id/flashcards', validate(s.byId), async (req, res) => {
+  await repo.audit(req.userId, `PUT ${req.path}`);
+  res.json(await saveCards(req.valid.params.id, req.body?.cards));
+});
+admin.post('/topics/:id/flashcards', validate(s.byId), async (req, res) => {
+  try { res.json(await makeCards(req.valid.params.id)); } catch (err) {
+    req.log.error({ err }, 'flashcards não gerados');
+    res.status(502).json({ error: err.code ?? ([429, 503].includes(err.status) ? 'ai_busy' : 'cards_failed') });
+  }
+});
+admin.get('/topics/:id/references', validate(s.byId), async (req, res) => res.json({ references: await referencesOf(req.valid.params.id) }));
+admin.put('/topics/:id/references', validate(s.byId), async (req, res) => {
+  await repo.audit(req.userId, `PUT ${req.path}`);
+  res.json(await saveReferences(req.valid.params.id, req.body?.references));
+});
+admin.post('/topics/:id/references', validate(s.byId), async (req, res) => {
+  try { res.json(await suggestReferences(req.valid.params.id)); } catch (err) {
+    req.log.error({ err }, 'referências não sugeridas');
+    res.status(502).json({ error: err.code ?? 'references_failed' });
+  }
+});
+admin.post('/auto/:id', validate(s.byId), async (req, res) => {
+  const id = req.valid.params.id;
+  const item = (await pool.query('SELECT plan FROM auto_queue WHERE topic_id = $1 AND held', [id])).rows[0];
+  if (!item) throw new HttpError(409, 'not_allowed');
+  if (req.body?.recheck) await pool.query('UPDATE auto_queue SET held = false, plan = NULL, attempts = 0, next_at = now() WHERE topic_id = $1', [id]);
+  else {
+    const sections = String(req.body?.sections ?? '').trim().slice(0, 4000);
+    if (!sections) throw new HttpError(400, 'validation_error');
+    await enqueueTopic({ topicId: id, sourceText: planText(sections, item.plan.missing) });
+    await pool.query('DELETE FROM auto_queue WHERE topic_id = $1', [id]);
+  }
+  await repo.audit(req.userId, `POST ${req.path}`);
+  res.json({ ok: true });
 });
 admin.post('/jobs', validate(s.job), route(({ body }) => enqueueTopic(body)));
 admin.post('/jobs/:id/retry', validate(s.byId), route(async ({ params }) => found(await repo.retryJob(params.id))));

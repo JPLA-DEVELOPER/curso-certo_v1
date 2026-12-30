@@ -1,7 +1,8 @@
-import { contentSchema } from '../schemas/contentSchema.js';
+import { createHash } from 'node:crypto';
+import { contentSchema, partSchema } from '../schemas/contentSchema.js';
 import { backoffMs } from '../workers/backoff.js';
 
-export const PROMPT_VERSION = 'v1';
+export const PROMPT_VERSION = 'v5';
 // parte editável no painel
 export const DEFAULT_PROMPT = `Escreva uma aula clara e didática para concurso municipal, em linguagem simples.
 Estrutura: introdução curta, subtítulos (##), explicação com exemplos, uma tabela ou lista quando ajudar, caixas de destaque e um resumo final.
@@ -21,7 +22,13 @@ export function msUntilPacificMidnight(now = new Date()) {
   const [h, m, s] = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Los_Angeles', hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(now).split(':').map(Number);
   return (86_400 - (h * 3600 + m * 60 + s) + 300) * 1000;
 }
-const parse = (raw) => contentSchema.parse(JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, '')));
+const CITE = `As fontes estão divididas em trechos identificados como [c12]. No fim de cada parágrafo, item de lista ou caixa de "summary_md" com informação factual, cite os trechos que a sustentam no formato [[c12]] ou [[c12, c15]]. Use só IDs que aparecem nas fontes. Não cite IDs nas questões.`;
+const DIDACTIC = `Para hierarquias ou mapas de um tema, use no máximo um bloco \`\`\`mermaid com "flowchart TD", textos curtos entre aspas e sem citações dentro dele.\nDesign instrucional: abra a aula com "## Ao final desta aula você será capaz de" e uma lista com um objetivo curto (até 80 caracteres) por seção, iniciado por um verbo da Taxonomia de Bloom (identificar, explicar, aplicar, comparar, analisar). Ordene as seções do pré-requisito para o mais complexo, explique cada termo antes de usá-lo e trate poucas ideias novas por vez. As questões devem avaliar esses objetivos, variando entre lembrar, compreender, aplicar e analisar.`;
+const json = (raw) => JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, ''));
+export const partKey = (key) => createHash('sha256').update(`${key}:p1`).digest('hex');
+const DEPTH = `Quando houver um processo em etapas, desenhe-o como caixa "> [!fluxo]" seguida de uma lista numerada ("> 1. etapa curta").
+Antes de escrever, planeje uma seção "## " para cada assunto do trecho do edital, sem omitir nenhum. Aprofunde cada seção: conceito, regra, exemplo aplicado ao cargo e erros comuns, sem repetir nem encher linguiça.
+Se o plano tiver mais de 3 seções, escreva nesta resposta apenas a primeira metade delas e responda somente com {"summary_md":"primeira metade","pending_sections":["títulos que faltam"]}. Caso contrário, responda com a aula completa no formato acima.`;
 
 export function createWorker({ repo, generate, model, intervalMs, log, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now }) {
   return async function runOne(deadline) {
@@ -31,17 +38,36 @@ export function createWorker({ repo, generate, model, intervalMs, log, sleep = (
       const hit = contentSchema.safeParse(await repo.cached(job.cache_key));
       let content = hit.success ? hit.data : null;
       if (!content) {
-        while (!(await repo.reserveSlot(intervalMs))) {
-          const wait = (await repo.slotWaitMs()) + 50;
-          if (now() + wait > deadline) { await repo.release(job); return 'gated'; }
-          await sleep(wait);
-        }
+        const turn = async () => {
+          while (!(await repo.reserveSlot(intervalMs))) {
+            const wait = (await repo.slotWaitMs()) + 50;
+            if (now() + wait > deadline) return false;
+            await sleep(wait);
+          }
+          return true;
+        };
+        // a primeira metade fica guardada: se a segunda falhar, não é paga de novo
+        const saved = partSchema.safeParse(await repo.cached(partKey(job.cache_key)));
+        let part = saved.success ? saved.data : null;
+        if (!(await turn())) { await repo.release(job); return 'gated'; }
         const context = await repo.context(job.topic_id);
         const sources = (await repo.sources?.(job.topic_id)) ?? [];
         const texts = sources.filter((x) => x.mime === 'text/plain').map((x) => `[${x.title}]\n${x.data}`);
         const files = sources.filter((x) => x.mime === 'application/pdf').map((x) => ({ inlineData: { mimeType: x.mime, data: x.data.toString('base64') } }));
         const prompt = buildPrompt(context, [job.source_text, ...texts].filter(Boolean).join('\n\n'));
-        content = parse(await generate({ system: `${job.instructions || DEFAULT_PROMPT}\n\n${FORMAT}`, prompt, files }));
+        const system = `${job.instructions || DEFAULT_PROMPT}\n\n${FORMAT}\n${DIDACTIC}${/\[c\d+\]/.test(prompt) ? `\n${CITE}` : ''}`;
+        if (!part) {
+          const first = json(await generate({ system: `${system}\n\n${DEPTH}`, prompt, files }));
+          if (first.pending_sections?.length) {
+            part = partSchema.parse(first);
+            await repo.cache(partKey(job.cache_key), part, model);
+            if (!(await turn())) { await repo.release(job); return 'gated'; }
+          } else content = contentSchema.parse(first);
+        }
+        if (part) {
+          const rest = json(await generate({ system, files, prompt: `${prompt}\n\nJÁ ESCRITO (não repita):\n${part.summary_md}\n\nEscreva em "summary_md" somente estas seções, com a mesma profundidade: ${part.pending_sections.join('; ')}. Crie as questões sobre a aula inteira.` }));
+          content = contentSchema.parse({ ...rest, summary_md: `${part.summary_md}\n\n${rest.summary_md}` });
+        }
         await repo.cache(job.cache_key, content, model);
       }
       const result = await repo.save(job, content);

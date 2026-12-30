@@ -19,7 +19,7 @@ export async function examBySlug(slug) {
 
 export async function topicFor(userId, topicId, db = pool) {
   const { rows: [topic] } = await db.query(
-    `SELECT t.id, t.exam_id, t.role_id, t.discipline, t.title, t.content_md, t.is_free_sample, ${ACCESS} AS allowed
+    `SELECT t.id, t.exam_id, t.role_id, t.discipline, t.title, t.content_md, t.flashcards_json, t.references_json, t.is_free_sample, ${ACCESS} AS allowed
      FROM topics t JOIN exams e ON e.id = t.exam_id WHERE t.id = $2 AND t.published AND e.published`,
     [userId, topicId]);
   return topic ?? null;

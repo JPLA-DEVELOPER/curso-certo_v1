@@ -13,7 +13,7 @@ export const exam = body({ slug, title: str(), city: str(), state: z.string().tr
   notice_url: opt(z.string().url().startsWith('https://')), published: bool });
 export const role = body({ examId: id, slug, title: str(), price_cents: id, valid_until: opt(z.string().datetime({ offset: true })) });
 export const topic = body({ id: id.optional(), position: opt(z.coerce.number().int().min(1).max(999)).optional(), examId: id, roleId: opt(id), discipline: str(), slug, title: str(), is_free_sample: bool });
-export const review = withId({ content_md: str(20000), source_note: str(500), published: bool, is_free_sample: bool });
+export const review = withId({ content_md: str(60000), source_note: str(500), published: bool, is_free_sample: bool });
 export const question = withId({ statement: str(2000), answer: z.enum(['A', 'B', 'C', 'D', 'E']), comment: str(2000) });
 // o texto-base vai para a IA: recusa e-mail e CPF colados por engano
 export const job = body({ topicId: id, instructions: str(10000).optional(), sourceText: z.string().trim().max(30000).default('').refine((s) => !/[\w.+-]+@[\w-]+\.\w+|\b\d{3}\.\d{3}\.\d{3}-\d{2}\b/.test(s), 'remova e-mails e CPFs do texto-base') });

@@ -1,3 +1,4 @@
+import { record } from './metrics.js';
 import { pool } from '../db/pool.js';
 import { owns } from '../repositories/paymentRepository.js';
 import { accounts } from '../services/authService.js';
@@ -21,6 +22,7 @@ export async function landing(req, res) {
   const sid = readToken(req);
   const viewer = sid ? await accounts.userOf(sid) : null;
   const owned = viewer ? await owns(viewer, role.id, pool) : null;
+  record(req, { kind: 'sales', path: `/oferta/${role.id}`, roleId: Number(role.id), utm: req.query, referrer: req.get('referer'), userId: viewer });
   const price = (role.price_cents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
   const buy = owned ? `<a class="btn" href="/#/curso/${role.id}">Acessar meu curso</a>` : lessons.length ? `<a class="btn" href="/#/comprar/${role.id}">Quero começar por ${price}</a>` : '<p><b>Curso em preparação.</b></p>';
   res.set('Cache-Control', 'no-store').type('html').send(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
