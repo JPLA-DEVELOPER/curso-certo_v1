@@ -4,6 +4,7 @@ import { toast, track, busy, ask, tipEl, date } from '/ui.js';
 const main = document.querySelector('main');
 const out = document.querySelector('#out');
 const say = (t, type = 'ok') => toast(t, type);
+import { startTasks, watch } from './tasks.js';
 const warn = (t) => { toast(t, 'warn'); };
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const ERRORS = { coverage_missing: 'As fontes gerais não cobrem esta aula. Adicione fontes específicas. Os itens em falta estão em Aulas, na geração em lote.', ai_quota: 'O limite de pedidos deste modelo foi atingido (por minuto ou por dia). Aguarde alguns minutos; se continuar, tente amanhã. Na busca de fontes, o modelo vem da variável SEARCH_MODEL.', no_citations: 'Esta aula não tem fontes citadas. Adicione as referências manualmente.', references_failed: 'Não foi possível sugerir as referências.', not_approved: 'Revise e salve a aula antes de gerar os flashcards.', cards_failed: 'Não foi possível gerar os flashcards. Tente de novo.', review_key: 'Falta a variável GEMINI_API_KEY no servidor.', review_failed: 'A revisão falhou. Confira se a aula tem texto e tente de novo.', search_failed: 'Não foi possível concluir a busca. Confira o modelo de busca (SEARCH_MODEL) e tente de novo.', ai_busy: 'A IA está sobrecarregada agora. Aguarde alguns minutos e tente de novo, ou escolha outro modelo.', not_found: 'Item não encontrado ou não pode ser excluído nesta situação.', no_notice: 'Anexe o PDF do edital ao concurso primeiro.', locked: 'Acesso negado.', forbidden: 'Esta conta não tem permissão de administrador.', page_failed: 'A IA não conseguiu gerar a página. Tente de novo ou preencha à mão.', has_sales: 'Não dá para excluir: há vendas ou pedidos ligados. Despublique em vez de excluir.', invalid_source: 'Não consegui ler esse link. Use um endereço https público, ou envie o PDF ou cole o texto.', no_sources: 'Adicione pelo menos uma fonte antes de gerar.', sources_too_big: 'Os PDFs somam mais de 14 MB. Remova algum.', gemini_missing: 'Crie a variável GEMINI_API_KEY no Render.', gemini_config: 'O Gemini recusou a chamada. Confira a chave e o modelo.', invalid_youtube: 'Link do YouTube não reconhecido.', storage_missing: 'Sem o R2 configurado, o limite é 8 MB. Para vídeos, use um link do YouTube.', invalid_credentials: 'E-mail ou senha incorretos.', rate_limited: 'Muitas tentativas. Aguarde alguns minutos.', not_allowed: 'Ação não permitida. Para publicar, a aula precisa ter pelo menos uma questão; para excluir uma questão, a aula precisa estar despublicada.', invalid_pdf: 'O arquivo não é um PDF válido.', unpublish_first: 'Despublique a aula antes de gerar de novo.' };
@@ -87,22 +88,18 @@ const rows = (items, empty = 'Nada cadastrado ainda.') => (items.length ? items.
   el('div', { className: 'row' }, typeof text === 'string' ? el('span', { className: 'grow', textContent: text }) : text, el('span', {}, ...actions))) : [el('p', { className: 'muted', textContent: empty })]);
 const list = (title, items, empty) => el('section', { className: 'card' }, el('h2', { textContent: `${title} (${items.length})` }), ...rows(items, empty));
 const badge = (text, kind = '') => el('span', { className: `status ${kind}`, textContent: text });
-const topicStatus = (t) => (t.published ? badge('Publicada', 'ok') : t.has_content ? badge('Aguardando revisão', 'warn') : badge('Sem conteúdo'));
+const topicStatus = (t) => el('span', {}, t.published ? badge('Publicada', 'ok') : t.has_content ? badge('Aguardando revisão', 'warn') : badge('Sem conteúdo'),
+  ...(data.reviews?.[t.id] === undefined ? [] : [' ', data.reviews[t.id] ? badge(`IA: ${data.reviews[t.id]} apontamento(s)`, 'warn') : badge('IA: sem inconsistências', 'ok')]));
 const day = (v) => (v ? new Date(v).toLocaleDateString('en-CA', { timeZone: 'America/Fortaleza' }) : '');
 const hint = (text) => el('p', { className: 'muted', textContent: text });
 
-const RESULT = { done: ['Rascunho gerado. Revise o texto e as questões antes de publicar.', 'ok'], gated: ['A IA está ocupada. Tente de novo em um minuto.', 'warn'], quota: ['Cota do Gemini esgotada. O pedido continua na fila.', 'warn'], empty: ['Este pedido já está sendo processado.', 'warn'], topic_in_use: ['A aula está publicada ou já foi respondida por alunos.', 'warn'], error: ['A geração falhou. Veja o motivo na aba "Gerações por IA".', 'error'] };
-async function generate(id) {
-  const all = [...main.querySelectorAll('button:not(.help):not(:disabled)')];
-  all.forEach((b) => { b.disabled = true; });
-  const close = toast('Gerando com IA… pode levar até 2 minutos. Não feche a página.', 'info', { sticky: true });
-  try {
-    const { result } = await api(`/jobs/${id}/run`, 'POST', {});
-    data = await api('/overview');
-    show();
-    say(...(RESULT[result] ?? ['Concluído.']));
-  } finally { close(); all.forEach((b) => { b.disabled = false; }); }
+// pede em segundo plano: a tela fica livre e o aviso chega quando terminar
+async function background(path, body, done) {
+  const { taskId } = await api(path, 'POST', body);
+  say('Pedido na fila. Pode continuar usando o painel.');
+  watch(taskId, done);
 }
+const generate = (id) => background(`/jobs/${id}/run`, {}, async () => { data = await api('/overview'); });
 
 let data, tab = 'Visão geral';
 const UFS = 'AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' ');
@@ -329,7 +326,22 @@ const views = {
       .catch((err) => state.replaceChildren(hint(err.message)));
     const f = form([['model', 'Modelo do Gemini', [['', `Padrão do servidor (${data.ai.fallback})`], ...data.ai.models.map((m) => [m, m])], data.ai.model,
       { help: 'Vale para as próximas gerações: aulas, páginas do concurso e do cargo e resumos dos alunos.' }]], 'Salvar modelo', (d) => save('/ai-model', d, 'PUT'));
-    return [hint('Escolha o modelo da IA e acompanhe os pedidos de texto.'), f, state, list('Pedidos de geração', data.jobs.map((j) => [`${topicName(j.topic_id)} · ${JOB[j.status] ?? j.status} · ${j.attempts} tentativa(s) ${j.last_error ?? ''}`,
+    const routing = el('div');
+    api('/ai-routing').then(({ config, tasks, apiOnly, models, state: s, online, token }) => {
+      const vias = [['api', 'API oficial'], ['local', 'Chat no meu PC']];
+      const fields = [['via', 'IA usada em todo o sistema', vias, config.via]];
+      for (const [k, label] of Object.entries(tasks)) {
+        const t = config.tasks[k] ?? {};
+        fields.push({ section: label },
+          [`via_${k}`, 'Onde rodar', apiOnly.includes(k) ? [['', 'Somente API']] : [['', 'Seguir a opção geral'], ...vias], apiOnly.includes(k) ? '' : t.via ?? ''],
+          [`model_${k}`, 'Modelo da API (também é a reserva do chat)', [['', 'Modelo padrão'], ...models.map((m) => [m, m])], t.model ?? '']);
+      }
+      routing.replaceChildren(el('div', { className: 'card' }, el('h3', { textContent: 'Chat no PC' }),
+        hint(!token ? 'Crie a variável LOCAL_AI_TOKEN (32 caracteres ou mais) no Render.' : online ? 'Agente conectado.' : 'Agente desconectado: tudo está indo para a API.'),
+        ...(s.tripped ? [el('p', { textContent: `Modo local DESLIGADO: ${s.reason}` }), button('Religar modo local', () => save('/ai-local/reset', {}, 'POST'))] : [])),
+        form(fields, 'Salvar escolha de IA', (d) => save('/ai-routing', d, 'PUT')));
+    }).catch((err) => routing.replaceChildren(hint(err.message)));
+    return [hint('Escolha a IA de cada tarefa e acompanhe os pedidos.'), routing, f, state, list('Pedidos de geração', data.jobs.map((j) => [`${topicName(j.topic_id)} · ${JOB[j.status] ?? j.status} · ${j.attempts} tentativa(s) ${j.last_error ?? ''}`,
       ...(['pending', 'failed', 'retry'].includes(j.status) ? [button('Gerar agora', () => generate(j.id), 'ghost', 'Gerando…')] : []),
       button('Abrir aula', () => review(j.topic_id), 'ghost', 'Abrindo…'),
       ...(j.status === 'running' ? [] : [confirmed('Excluir', 'Excluir este pedido de geração?', () => save(`/jobs/${j.id}`, undefined, 'DELETE'))])]))];
@@ -543,10 +555,12 @@ function finder(id, t) {
 
 function peer(id, t, text) {
   const out = el('div');
-  const draw = ({ issues, error }) => {
+  const draw = ({ issues, error, stale, created_at: at }) => {
     if (error) return out.replaceChildren(hint(`A última revisão falhou: ${error}`));
     if (!issues) return out.replaceChildren(hint('Ainda sem revisão. Aulas geradas são revisadas automaticamente em instantes.'));
-    out.replaceChildren(hint(issues.length ? `${issues.length} apontamento(s) da última revisão.` : 'Nenhum problema apontado.'), ...issues.map((i) => {
+    const high = issues.filter((i) => i.severity === 'alta').length;
+    out.replaceChildren(el('p', { className: `verdict ${high ? 'error' : issues.length ? 'warn' : ''}`, textContent: issues.length ? `⚠ ${issues.length} inconsistência(s) encontrada(s)${high ? `, ${high} de gravidade alta` : ''}.` : '✓ Revisão concluída: nenhuma inconsistência encontrada.' }),
+      hint(`Revisado em ${new Date(at ?? Date.now()).toLocaleString('pt-BR')}.${stale ? ' O texto mudou depois disso: revise de novo.' : ''}`), ...issues.map((i) => {
       const fix = el('textarea', { rows: 3, value: i.suggestion ?? '' });
       fix.setAttribute('aria-label', 'Correção');
       const card = el('div', { className: 'card' }, el('b', { textContent: `${i.status ? `${i.status} · ` : ''}Gravidade ${i.severity} · ${i.question ? `questão ${i.question}` : 'texto da aula'}` }),
@@ -571,7 +585,7 @@ function peer(id, t, text) {
     }));
   };
   api(`/topics/${id}/review`).then(draw).catch((err) => out.replaceChildren(hint(err.message)));
-  return el('div', {}, button('Verificar agora', async () => draw(await api(`/topics/${id}/review`, 'POST', {})), '', 'Revisando…'), out, citations(id), flashcards(id), references(id));
+  return el('div', {}, button('Verificar agora', async () => background(`/topics/${id}/review`, {}, async () => { if (out.isConnected) draw(await api(`/topics/${id}/review`)); }), '', 'Enviando…'), out, citations(id), flashcards(id), references(id));
 }
 
 function flashcards(id) {
@@ -591,7 +605,7 @@ function flashcards(id) {
   };
   api(`/topics/${id}/flashcards`).then(draw).catch((err) => list.replaceChildren(hint(err.message)));
   return el('div', {}, el('h4', { textContent: 'Flashcards' }),
-    button('Gerar flashcards', async () => draw(await api(`/topics/${id}/flashcards`, 'POST', {})), '', 'Gerando…'), list,
+    button('Gerar flashcards', async () => background(`/topics/${id}/flashcards`, {}, async () => { if (list.isConnected) draw(await api(`/topics/${id}/flashcards`)); }), '', 'Enviando…'), list,
     button('Salvar flashcards', async () => { draw(await api(`/topics/${id}/flashcards`, 'PUT', { cards: rows.map((r) => r.read()) })); say('Flashcards salvos.'); }, '', 'Salvando…'));
 }
 
@@ -609,11 +623,11 @@ function references(id) {
     rows.push(row);
     list.append(row.node);
   };
-  const draw = ({ references: items }) => { rows = []; list.replaceChildren(); items.forEach(add); };
+  const draw = ({ references: items, suggested }) => { rows = []; list.replaceChildren(); (items.length ? items : suggested ?? []).forEach(add); };
   api(`/topics/${id}/references`).then(draw).catch((err) => list.replaceChildren(hint(err.message)));
   return el('div', {}, el('h4', { textContent: 'Referências mostradas ao aluno' }),
     hint('Só aparecem depois de salvas. Confira cada dado e mantenha apenas o que realmente serviu de base.'),
-    button('Sugerir pelas fontes citadas', async () => draw(await api(`/topics/${id}/references`, 'POST', {})), '', 'Lendo as fontes…'),
+    button('Sugerir pelas fontes citadas', async () => background(`/topics/${id}/references`, {}, async (task) => { if (list.isConnected && task.status === 'done') { const r = await api(`/topics/${id}/references`); draw({ references: r.suggested ?? r.references }); } }), '', 'Enviando…'),
     button('Adicionar manualmente', () => add()), list,
     button('Salvar referências', async () => { draw(await api(`/topics/${id}/references`, 'PUT', { references: rows.map((r) => r.read()) })); say('Referências salvas.'); }, '', 'Salvando…'));
 }
@@ -687,8 +701,8 @@ function generator(id, t) {
     if (!d.instructions.trim()) return warn('As instruções estão vazias. Volte ao texto original ou escreva novas.');
     const job = await api('/jobs', 'POST', { topicId: id, instructions: d.instructions });
     if (!job.queued) return warn('Essa geração já está na aba "Gerações por IA".');
-    await generate(job.id); await review(id);
-  }, 'Gerando… pode levar até 2 minutos');
+    await generate(job.id);
+  }, 'Enviando…');
   const prompt = run.querySelector('textarea');
   prompt.rows = 10;
   return [run,
@@ -704,11 +718,13 @@ const unsyllabus = (x = []) => x.map((d) => `## ${d.discipline}\n${d.topics.map(
 
 async function pageEditor(id, auto = false) {
   const run = async () => {
-    const close = toast('A IA está lendo o edital… pode levar alguns minutos. Não feche a página.', 'info', { sticky: true });
-    try {
-      await api(`/exams/${id}/page/generate`, 'POST', {});
-      await pageEditor(id); say('Rascunho gerado. Confira com o edital antes de publicar.');
-    } finally { close(); }
+    const screen = main.firstElementChild;
+    let typed = false;
+    main.addEventListener('input', () => { typed = true; }, { once: true });
+    await background(`/exams/${id}/page/generate`, {}, async (task) => {
+      // só recarrega se você continua nesta tela e não digitou nada
+      if (task.status === 'done' && screen.isConnected && !typed) await pageEditor(id);
+    });
   };
   const { content, published } = await api(`/exams/${id}/page`);
   const c = content ?? { intro: '', info: [], dates: [], stages: [], roles: [] };
@@ -769,11 +785,13 @@ async function pageEditor(id, auto = false) {
 
 async function landingEditor(id, auto = false) {
   const run = async () => {
-    const close = toast('A IA está escrevendo a página de vendas…', 'info', { sticky: true });
-    try {
-      await api(`/roles/${id}/page/generate`, 'POST', {});
-      await landingEditor(id); say('Rascunho gerado. Revise antes de publicar.');
-    } finally { close(); }
+    const screen = main.firstElementChild;
+    let typed = false;
+    main.addEventListener('input', () => { typed = true; }, { once: true });
+    await background(`/roles/${id}/page/generate`, {}, async (task) => {
+      // só recarrega se você continua nesta tela e não digitou nada
+      if (task.status === 'done' && screen.isConnected && !typed) await landingEditor(id);
+    });
   };
   const role = await api(`/roles/${id}/page`);
   const c = role.content ?? { headline: '', subheadline: '', benefits: [], faq: [] };
@@ -797,6 +815,7 @@ async function landingEditor(id, auto = false) {
 
 async function home() {
   data = await api('/overview');
+  startTasks({ load: () => api('/ai-tasks'), notify: (t, level) => toast(t, level, { sticky: true }), explain: (m) => ERRORS[m] ?? m });
   show();
 }
 

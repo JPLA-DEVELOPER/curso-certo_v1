@@ -146,3 +146,18 @@ details.step>summary{cursor:pointer;font-weight:700;font-size:1.05rem;padding:4p
 details.step form.card{box-shadow:none;padding:0;border:0}
 .lesson-form fieldset{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:4px 16px;align-content:start;border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin:0 0 14px}
 .lesson-form legend{font-weight:700;padding:0 6px}
+.task-box{position:fixed;left:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:20;display:flex;flex-direction:column;align-items:flex-start;gap:8px}
+.task-panel{width:min(380px,calc(100vw - 24px));max-height:60vh;overflow:auto;margin:0;box-shadow:0 8px 30px #0d1b2a33}
+.task{display:flex;flex-direction:column;border-left:4px solid var(--line);padding:6px 10px;margin:8px 0}
+.task.running{border-color:#2563eb}.task.ok{border-color:var(--action)}.task.warn{border-color:#d97706}.task.error{border-color:#c62828}
+.verdict{border-radius:10px;padding:12px 14px;font-weight:600;background:#e7f6ef;color:#075e3f}.verdict.warn{background:#fff4e0;color:#8a4b00}.verdict.error{background:#fdecec;color:#8e1c1c}
+.study-tabs{position:static;margin:16px 0}.study-tabs button[aria-pressed=true]{background:var(--action);border-color:var(--action);color:#fff}
+.flip-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:16px}
+button.flip{all:unset;display:block;cursor:pointer;perspective:1000px;min-height:200px}
+button.flip:focus-visible{outline:3px solid var(--action);border-radius:16px}
+.flip-in{display:grid;height:100%;transform-style:preserve-3d;transition:transform .5s}
+.flip[aria-pressed=true] .flip-in{transform:rotateY(180deg)}
+.face{grid-area:1/1;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:10px;padding:22px;border-radius:16px;backface-visibility:hidden;-webkit-backface-visibility:hidden;box-shadow:0 6px 18px #0d1b2a22;background:#fff;border:1px solid var(--line);border-top:6px solid var(--accent,#007a52)}
+.face.back{transform:rotateY(180deg);background:linear-gradient(150deg,#007a52,#0d1b2a);color:#fff;border:0}
+.face small{opacity:.75}
+@media (prefers-reduced-motion:reduce){.flip-in{transition:none}}

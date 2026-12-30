@@ -1,0 +1,48 @@
+// Fila de IA no painel: botão flutuante, lista das tarefas e aviso ao terminar.
+const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const STATUS = { queued: 'Na fila', running: 'Executando', done: 'Concluída', error: 'Falhou' };
+const callbacks = new Map();
+let load, notify, explain, timer, box, panel, toggle, seen;
+
+export function startTasks(options) {
+  ({ load, notify, explain } = options);
+  if (box) return refresh();
+  toggle = make('button', { type: 'button', textContent: 'Tarefas de IA', onclick: () => { panel.hidden = !panel.hidden; } });
+  panel = make('div', { className: 'card task-panel', hidden: true });
+  box = document.body.appendChild(make('div', { className: 'task-box' }, panel, toggle));
+  return refresh();
+}
+export function watch(id, done) {
+  if (window.Notification?.permission === 'default') Notification.requestPermission();
+  if (done) callbacks.set(id, done);
+  seen?.add(id);
+  return refresh();
+}
+export async function refresh() {
+  clearTimeout(timer);
+  let active = 0;
+  try {
+    const { tasks, auto } = await load();
+    const open = tasks.filter((t) => ['queued', 'running'].includes(t.status));
+    active = open.length;
+    // na primeira leitura só as pendentes serão avisadas
+    seen ??= new Set(open.map((t) => t.id));
+    for (const t of tasks) {
+      if (!seen.has(t.id) || open.includes(t)) continue;
+      seen.delete(t.id);
+      const text = `${t.label} · ${explain(t.message)}`;
+      notify(text, t.level);
+      if (document.hidden && window.Notification?.permission === 'granted') new Notification('Curso Certo', { body: text });
+      callbacks.get(t.id)?.(t);
+      callbacks.delete(t.id);
+    }
+    for (const t of open) seen.add(t.id);
+    toggle.textContent = active ? `⏳ Tarefas de IA (${active})` : 'Tarefas de IA';
+    panel.replaceChildren(make('h3', { textContent: 'Tarefas de IA' }),
+      ...(auto.lessons || auto.preparing ? [make('p', { className: 'muted', textContent: `Geração automática: ${auto.lessons} aula(s) na fila e ${auto.preparing} em preparação.` })] : []),
+      ...(tasks.length ? tasks.map((t) => make('div', { className: `task ${t.status} ${t.level ?? ''}` }, make('b', { textContent: t.label }),
+        make('small', { textContent: `${STATUS[t.status]} · ${new Date(t.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}${t.message ? ` · ${explain(t.message)}` : ''}` })))
+        : [make('p', { className: 'muted', textContent: 'Nenhuma tarefa ainda.' })]));
+  } catch { /* sem conexão: tenta de novo */ }
+  timer = setTimeout(refresh, active ? 4000 : 20_000);
+}

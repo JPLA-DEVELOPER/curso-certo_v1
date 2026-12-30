@@ -295,7 +295,7 @@ const views = {
   },
   async topico(id, roleId) {
     const t = await api(`/topics/${id}`);
-    main.innerHTML = `<div id="lessonView">${back()}<p class="muted">${h(t.discipline)}</p><h1>${h(t.title)}</h1>${t.status ? `<div class="inline"><label for="status">Situação da aula</label><select id="status">${Object.entries(STATUS).map(([v, [n]]) => `<option value="${v}"${v === t.status ? ' selected' : ''}>${n}</option>`).join('')}</select>${tip('Marque como você está nesta aula. A escolha é salva na hora e atualiza o progresso do curso.')}</div>` : ''}<div class="card lesson">${md(t.summary_md)}</div>${materials(t.files)}<h2>Questões da aula</h2></div>`;
+    main.innerHTML = `<div id="lessonView">${back()}<p class="muted">${h(t.discipline)}</p><h1>${h(t.title)}</h1>${t.status ? `<div class="inline"><label for="status">Situação da aula</label><select id="status">${Object.entries(STATUS).map(([v, [n]]) => `<option value="${v}"${v === t.status ? ' selected' : ''}>${n}</option>`).join('')}</select>${tip('Marque como você está nesta aula. A escolha é salva na hora e atualiza o progresso do curso.')}</div>` : ''}<div data-panel="aula"><div class="card lesson">${md(t.summary_md)}</div>${materials(t.files)}</div><div data-panel="cards" hidden></div><div data-panel="questoes" hidden></div></div>`;
     const focus = Object.assign(document.createElement('button'), { type: 'button', className: 'focus-btn' });
     const paint = () => {
       const on = document.body.classList.contains('focus-lesson');
@@ -316,8 +316,7 @@ const views = {
     if (t.color) main.querySelector('.lesson').style.setProperty('--accent', t.color);
     addTabs(main.querySelector('.lesson'));
     if (t.references_json?.length) main.querySelector('.lesson').insertAdjacentHTML('afterend', `<section class="card refs"><h2>Referências</h2><ul>${t.references_json.map((r) => `<li>${[r.author, r.title, r.edition, r.publisher, r.year].filter(Boolean).map((v) => h(v.replace(/\.$/, ''))).join('. ')}.${r.url ? ` <a href="${h(r.url)}" target="_blank" rel="noopener noreferrer">Acessar</a>` : ''}</li>`).join('')}</ul></section>`);
-    if (t.flashcards_json?.length) main.querySelector('#lessonView').insertAdjacentHTML('beforeend', `<section class="card cards"><h2>Flashcards</h2>${t.flashcards_json.map((c) => `<details><summary>${h(c.front)}${c.hint ? `<small> Dica: ${h(c.hint)}</small>` : ''}</summary><p>${h(c.back)}</p></details>`).join('')}</section>`);
-    main.querySelector('#lessonView').append(...t.questions.map((q) => questionCard(q, roleId)));
+    studyTabs(main.querySelector('#lessonView'), t, roleId);
     if (t.status) await mountSummary(main, Number(id), api, t.color, upload).catch(() => toast('Não foi possível carregar o seu resumo.', 'error'));
   },
   async erros(roleId) {
@@ -473,6 +472,34 @@ function trackView(name, arg) {
 }
 
 // abas por seção: só escondem trechos, sem mudar o texto (grifos e resumo continuam iguais)
+// Aula, Flashcards e Questões em abas separadas
+function studyTabs(view, t, roleId) {
+  const panel = (name) => view.querySelector(`[data-panel="${name}"]`);
+  const cards = t.flashcards_json ?? [];
+  if (cards.length) {
+    panel('cards').innerHTML = `<p class="muted">Toque no cartão para virar.</p><div class="flip-grid">${cards.map((c, i) => `<button type="button" class="flip" aria-pressed="false"><span class="flip-in"><span class="face front"><small>Cartão ${i + 1} de ${cards.length}</small><b>${h(c.front)}</b>${c.hint ? `<small>Dica: ${h(c.hint)}</small>` : ''}</span><span class="face back" aria-hidden="true"><small>Resposta</small><span>${h(c.back)}</span></span></span></button>`).join('')}</div>`;
+    panel('cards').querySelectorAll('.flip').forEach((b) => { b.onclick = () => {
+      const on = b.getAttribute('aria-pressed') !== 'true';
+      b.setAttribute('aria-pressed', on);
+      b.querySelector('.front').setAttribute('aria-hidden', on);
+      b.querySelector('.back').setAttribute('aria-hidden', !on);
+    }; });
+  }
+  panel('questoes').append(...t.questions.map((q) => questionCard(q, roleId)));
+  const bar = Object.assign(document.createElement('div'), { className: 'tabs study-tabs' });
+  for (const [name, label, count] of [['aula', '📘 Aula', 1], ['cards', `🗂️ Flashcards (${cards.length})`, cards.length], ['questoes', `✏️ Questões (${t.questions.length})`, t.questions.length]]) {
+    if (!count) continue;
+    const tab = Object.assign(document.createElement('button'), { type: 'button', className: 'ghost', textContent: label });
+    tab.setAttribute('aria-pressed', name === 'aula');
+    tab.onclick = () => {
+      view.querySelectorAll('[data-panel]').forEach((p) => { p.hidden = p.dataset.panel !== name; });
+      for (const b of bar.children) b.setAttribute('aria-pressed', b === tab);
+    };
+    bar.append(tab);
+  }
+  panel('aula').before(bar);
+}
+
 function addTabs(lesson) {
   const parts = [...lesson.children];
   const titles = parts.filter((n) => n.tagName === 'H3');
