@@ -52,7 +52,7 @@ export async function mountSummary(main, id, api, color, upload) {
   if (!lessonView.isConnected) return;
   const view = Object.assign(document.createElement('section'), { hidden: true, className: 'summary' });
   view.innerHTML = `<div class="split"><h2>Meu resumo</h2><small class="muted" id="state" role="status"></small></div>
-    <div class="tools"><button data-a="edit">${ic('pencil')} Editar</button><button class="ghost" data-a="ai">${ic('sparkles')} Gerar com IA</button><button class="ghost" data-a="print">${ic('printer')} Imprimir</button><button class="ghost danger-text" data-a="del">${ic('trash-2')} Excluir</button></div>`;
+    <div class="tools"><button data-a="edit">${ic('pencil')} Editar</button><button class="ghost" data-a="ai">Gerar com IA</button><button class="ghost" data-a="print">${ic('printer')} Imprimir</button><button class="ghost danger-text" data-a="del">${ic('trash-2')} Excluir</button></div>`;
   const float = Object.assign(document.createElement('button'), { type: 'button', className: 'float', innerHTML: `${ic('notebook-pen')} Ver resumo` });
   const bar = Object.assign(document.createElement('div'), { className: 'selbar', hidden: true });
   bar.innerHTML = `<button type="button" data-f="1" title="Adicionar ao resumo com a formatação da aula" aria-label="Adicionar com formatação">${ic('paintbrush')}</button><button type="button" data-f="" title="Adicionar ao resumo só o texto" aria-label="Adicionar só o texto">${ic('type')}</button>`;

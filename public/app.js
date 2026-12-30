@@ -196,6 +196,7 @@ const views = {
     const saved = JSON.parse(localStorage.getItem('pix') ?? '{}');
     const claim = saved.claim ?? `${crypto.randomUUID()}${crypto.randomUUID()}`;
     localStorage.setItem('pix', JSON.stringify({ ...saved, claim }));
+    main.addEventListener('submit', () => beacon('pay', `/comprar/${Number(roleId)}`, Number(roleId)), { capture: true, once: true });
     main.innerHTML = `${back()}<h1>Comprar o curso</h1><form class="card"><p>Preencha seus dados e escolha como pagar. Veja a <a href="#/privacidade">Política de Privacidade</a>.</p>
       ${nameField()}${phoneField()}
       ${field('E-mail que você vai usar para entrar', { id: 'email', name: 'email', type: 'email', required: '', autocomplete: 'email', placeholder: 'Ex.: maria@email.com' }, 'É para este e-mail que enviamos o link do curso. Confira se está certo.')}
@@ -278,7 +279,7 @@ const views = {
       ['Cookies e conteúdo externo', 'Usamos um cookie para manter você conectado e o armazenamento do navegador para o funcionamento do site. Vídeos do YouTube, quando exibidos, seguem a política do Google.'],
       ['Por quanto tempo guardamos', 'Enquanto a conta existir. Registros de compra são mantidos pelo prazo exigido pela legislação.'],
       ['Seus direitos', `Você pode pedir confirmação, acesso, correção, portabilidade, eliminação e informações sobre o compartilhamento, além de revogar consentimentos (art. 18 da LGPD). Fale por ${contact}. Também é possível reclamar à ANPD.`]];
-    main.innerHTML = `<h1>Política de Privacidade</h1><p>Atualizada em dezembro de 2026.</p><div class="card">${sections.map(([t, p]) => `<h2>${t}</h2><p>${p}</p>`).join('')}</div>`;
+    main.innerHTML = `<h1>Política de Privacidade</h1><p>Atualizada em dezembro de 2026.</p><div class="card"><h2>Estatísticas de acesso</h2><p>Registramos as páginas visitadas, a origem da visita (campanha ou site) e a passagem pela compra, para melhorar o site e a divulgação. Não usamos cookies de publicidade nem guardamos o seu endereço IP; para quem está conectado ou inicia uma compra, o registro fica ligado à conta por até 400 dias.</p>${sections.map(([t, p]) => `<h2>${t}</h2><p>${p}</p>`).join('')}</div>`;
   },
   async contato() {
     const c = await api('/site');
@@ -313,6 +314,9 @@ const views = {
       status.disabled = false;
     };
     if (t.color) main.querySelector('.lesson').style.setProperty('--accent', t.color);
+    addTabs(main.querySelector('.lesson'));
+    if (t.references_json?.length) main.querySelector('.lesson').insertAdjacentHTML('afterend', `<section class="card refs"><h2>Referências</h2><ul>${t.references_json.map((r) => `<li>${[r.author, r.title, r.edition, r.publisher, r.year].filter(Boolean).map((v) => h(v.replace(/\.$/, ''))).join('. ')}.${r.url ? ` <a href="${h(r.url)}" target="_blank" rel="noopener noreferrer">Acessar</a>` : ''}</li>`).join('')}</ul></section>`);
+    if (t.flashcards_json?.length) main.querySelector('#lessonView').insertAdjacentHTML('beforeend', `<section class="card cards"><h2>Flashcards</h2>${t.flashcards_json.map((c) => `<details><summary>${h(c.front)}${c.hint ? `<small> Dica: ${h(c.hint)}</small>` : ''}</summary><p>${h(c.back)}</p></details>`).join('')}</section>`);
     main.querySelector('#lessonView').append(...t.questions.map((q) => questionCard(q, roleId)));
     if (t.status) await mountSummary(main, Number(id), api, t.color, upload).catch(() => toast('Não foi possível carregar o seu resumo.', 'error'));
   },
@@ -457,11 +461,43 @@ async function afterLogin(reset) {
   if (location.hash === target) render(); else location.hash = target;
 }
 
+const utm = Object.fromEntries([...new URLSearchParams(location.search)].filter(([k]) => k.startsWith('utm_')));
+function beacon(kind, path, roleId) {
+  try { if (localStorage.getItem('cc-notrack')) return; } catch { /* armazenamento bloqueado */ }
+  fetch('/api/track', { method: 'POST', headers: { 'Content-Type': 'application/json' }, keepalive: true, body: JSON.stringify({ kind, path, roleId, utm, referrer: document.referrer }) }).catch(() => {});
+}
+function trackView(name, arg) {
+  if (name === 'concurso') beacon('exam', `/concurso/${arg}`);
+  else if (name === 'comprar') beacon('checkout', `/comprar/${Number(arg)}`, Number(arg));
+  else if (['', 'concursos', 'sobre', 'contato', 'entrar'].includes(name)) beacon('page', `/${name}`);
+}
+
+// abas por seção: só escondem trechos, sem mudar o texto (grifos e resumo continuam iguais)
+function addTabs(lesson) {
+  const parts = [...lesson.children];
+  const titles = parts.filter((n) => n.tagName === 'H3');
+  if (titles.length < 2) return;
+  const bar = Object.assign(document.createElement('div'), { className: 'tabs' });
+  const pick = (title, tab) => {
+    let current = null;
+    for (const node of parts) { if (node.tagName === 'H3') current = node; node.hidden = Boolean(title) && current !== title; }
+    for (const b of bar.children) b.setAttribute('aria-pressed', b === tab);
+  };
+  for (const title of [null, ...titles]) {
+    const tab = Object.assign(document.createElement('button'), { type: 'button', textContent: title?.textContent ?? 'Aula completa' });
+    tab.onclick = () => pick(title, tab);
+    bar.append(tab);
+  }
+  lesson.before(bar);
+  pick(null, bar.firstChild);
+}
+
 async function render() {
   const [, name = '', ...args] = location.hash.split('/');
   const tab = ['entrar', 'link'].includes(name) ? '#/entrar' : ['inicio', 'curso', 'erros', 'revisar'].includes(name) ? '#/inicio' : name === 'concurso' ? '#/concursos' : `#/${name}`;
   document.querySelectorAll('nav a').forEach((a) => a.toggleAttribute('aria-current', a.getAttribute('href') === tab));
   scrollTo(0, 0);
+  trackView(name, args[0]);
   document.body.classList.remove('focus-lesson');
   getMe().then(async (me) => { if (me.authenticated && name !== 'revisoes' && !['link', 'senha'].includes(name)) badge((await api('/my/reviews')).total); }).catch(() => {});
   main.innerHTML = '<p class="wait">Carregando…</p>';

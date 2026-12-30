@@ -6,7 +6,7 @@ const out = document.querySelector('#out');
 const say = (t, type = 'ok') => toast(t, type);
 const warn = (t) => { toast(t, 'warn'); };
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
-const ERRORS = { review_key: 'Falta a variável ANTHROPIC_API_KEY no servidor.', review_failed: 'A revisão falhou. Confira se a aula tem texto e tente de novo.', search_failed: 'Não foi possível concluir a busca. Confira o modelo de busca (SEARCH_MODEL) e tente de novo.', ai_busy: 'A IA está sobrecarregada agora. Aguarde alguns minutos e tente de novo, ou escolha outro modelo.', not_found: 'Item não encontrado ou não pode ser excluído nesta situação.', no_notice: 'Anexe o PDF do edital ao concurso primeiro.', locked: 'Acesso negado.', forbidden: 'Esta conta não tem permissão de administrador.', page_failed: 'A IA não conseguiu gerar a página. Tente de novo ou preencha à mão.', has_sales: 'Não dá para excluir: há vendas ou pedidos ligados. Despublique em vez de excluir.', invalid_source: 'Não consegui ler esse link. Use um endereço https público, ou envie o PDF ou cole o texto.', no_sources: 'Adicione pelo menos uma fonte antes de gerar.', sources_too_big: 'Os PDFs somam mais de 14 MB. Remova algum.', gemini_missing: 'Crie a variável GEMINI_API_KEY no Render.', gemini_config: 'O Gemini recusou a chamada. Confira a chave e o modelo.', invalid_youtube: 'Link do YouTube não reconhecido.', storage_missing: 'Sem o R2 configurado, o limite é 8 MB. Para vídeos, use um link do YouTube.', invalid_credentials: 'E-mail ou senha incorretos.', rate_limited: 'Muitas tentativas. Aguarde alguns minutos.', not_allowed: 'Ação não permitida. Para publicar, a aula precisa ter pelo menos uma questão; para excluir uma questão, a aula precisa estar despublicada.', invalid_pdf: 'O arquivo não é um PDF válido.', unpublish_first: 'Despublique a aula antes de gerar de novo.' };
+const ERRORS = { no_citations: 'Esta aula não tem fontes citadas. Adicione as referências manualmente.', references_failed: 'Não foi possível sugerir as referências.', not_approved: 'Revise e salve a aula antes de gerar os flashcards.', cards_failed: 'Não foi possível gerar os flashcards. Tente de novo.', review_key: 'Falta a variável GEMINI_API_KEY no servidor.', review_failed: 'A revisão falhou. Confira se a aula tem texto e tente de novo.', search_failed: 'Não foi possível concluir a busca. Confira o modelo de busca (SEARCH_MODEL) e tente de novo.', ai_busy: 'A IA está sobrecarregada agora. Aguarde alguns minutos e tente de novo, ou escolha outro modelo.', not_found: 'Item não encontrado ou não pode ser excluído nesta situação.', no_notice: 'Anexe o PDF do edital ao concurso primeiro.', locked: 'Acesso negado.', forbidden: 'Esta conta não tem permissão de administrador.', page_failed: 'A IA não conseguiu gerar a página. Tente de novo ou preencha à mão.', has_sales: 'Não dá para excluir: há vendas ou pedidos ligados. Despublique em vez de excluir.', invalid_source: 'Não consegui ler esse link. Use um endereço https público, ou envie o PDF ou cole o texto.', no_sources: 'Adicione pelo menos uma fonte antes de gerar.', sources_too_big: 'Os PDFs somam mais de 14 MB. Remova algum.', gemini_missing: 'Crie a variável GEMINI_API_KEY no Render.', gemini_config: 'O Gemini recusou a chamada. Confira a chave e o modelo.', invalid_youtube: 'Link do YouTube não reconhecido.', storage_missing: 'Sem o R2 configurado, o limite é 8 MB. Para vídeos, use um link do YouTube.', invalid_credentials: 'E-mail ou senha incorretos.', rate_limited: 'Muitas tentativas. Aguarde alguns minutos.', not_allowed: 'Ação não permitida. Para publicar, a aula precisa ter pelo menos uma questão; para excluir uma questão, a aula precisa estar despublicada.', invalid_pdf: 'O arquivo não é um PDF válido.', unpublish_first: 'Despublique a aula antes de gerar de novo.' };
 
 async function request(path, method = 'GET', body) {
   let res;
@@ -151,6 +151,38 @@ const views = {
       ...[['Receita total', brl(t.revenue)], ['Vendas pagas', t.paid], ['Pix aguardando pagamento', t.pending], ['Alunos e usuários', t.users], ['Concursos no site', t.exams], ['Aulas publicadas', t.lessons], ['Aulas em rascunho', t.drafts], ['Gerações por IA com falha', t.failed]]
         .map(([label, value]) => el('div', { className: 'card' }, el('small', { textContent: label }), el('br'), el('b', { textContent: value })))), bars('Receita dos últimos 30 dias', sales), bars('Cargos mais vendidos', top)));
     return [box];
+  },
+  Métricas() {
+    try { localStorage.setItem('cc-notrack', '1'); } catch { /* sem armazenamento */ }
+    const box = el('div');
+    const select = el('select', {}, ...[[1, 'Hoje'], [7, '7 dias'], [30, '30 dias'], [90, '90 dias'], [365, '1 ano']].map(([value, textContent]) => el('option', { value, textContent })));
+    select.value = 30;
+    select.setAttribute('aria-label', 'Período');
+    const table = (title, head, rows) => {
+      const t = el('table', {}, el('tr', {}, ...head.map((textContent) => el('th', { textContent }))),
+        ...rows.map((r) => el('tr', {}, ...r.map((v) => el('td', { textContent: v ?? '—' })))));
+      return el('section', { className: 'card' }, el('h2', { textContent: title }), rows.length ? el('div', { style: 'overflow-x:auto' }, t) : hint('Sem dados no período.'));
+    };
+    const load = () => api(`/metrics?days=${select.value}`).then(({ totals: n, exams, pages, origins, people }) => {
+      const rows = people.map((p) => [new Date(p.created_at).toLocaleString('pt-BR'), p.name, p.email, p.course, { paid: 'pagou', pending: 'aguardando', visitou: 'só visitou', expired: 'expirou', cancelled: 'cancelado', refunded: 'estornado' }[p.status], p.origin]);
+      const head = ['Data', 'Nome', 'E-mail', 'Curso', 'Situação', 'Origem'];
+      const csv = () => {
+        const cell = (v) => `"${String(v ?? '').replace(/^[=+@-]/, "'$&").replaceAll('"', '""')}"`;
+        const url = URL.createObjectURL(new Blob(['\ufeff' + [head, ...rows].map((r) => r.map(cell).join(';')).join('\n')], { type: 'text/csv' }));
+        el('a', { href: url, download: 'checkout.csv' }).click();
+        URL.revokeObjectURL(url);
+      };
+      box.replaceChildren(
+        table('Resumo', ['Acessos', 'Visitantes', 'Aberturas do checkout', 'Pessoas no checkout', 'Cliques em pagar', 'Pedidos', 'Pagos', 'Receita', 'Visitante → pago'],
+          [[n.views, n.visitors, n.checkouts, n.checkout_people, n.pay_clicks, n.orders, n.paid, brl(n.revenue), n.visitors ? `${(100 * n.paid / n.visitors).toFixed(1)}%` : '—']]),
+        table('Por concurso', ['Concurso', 'Página do concurso', 'Página de vendas', 'Checkout', 'Cliques em pagar', 'Pagos'], exams.map((e) => [e.title, e.exam, e.sales, e.checkout, e.pay, e.paid])),
+        table('Por origem ou campanha', ['Origem', 'Visitantes', 'Chegaram ao checkout', 'Pagos'], origins.map((o) => [o.origin, o.visitors, o.checkout, o.paid])),
+        table('Páginas mais acessadas', ['Página', 'Acessos', 'Visitantes'], pages.map((p) => [p.path, p.views, p.visitors])),
+        table('Quem chegou ao checkout', head, rows), button('Baixar lista (CSV)', csv));
+    }).catch((err) => box.replaceChildren(hint(err.message)));
+    select.onchange = load;
+    load();
+    return [hint(`Para medir campanhas, use links como ${location.origin}/?utm_source=instagram&utm_medium=anuncio&utm_campaign=lancamento#/concursos`), select, box];
   },
   Reembolsos() {
     const box = el('div', {}, el('p', { className: 'wait', textContent: 'Carregando os pedidos…' }));
@@ -436,6 +468,8 @@ function bulk() {
   let plan = [];
   const preview = el('div');
   const status = el('div');
+  const check = el('input', { type: 'checkbox', checked: true });
+  const approve = el('input', { type: 'checkbox' });
   const targets = data.exams.flatMap((e) => [[`${e.id}:`, `${examName(e.id)} · todos os cargos`], ...data.roles.filter((r) => r.exam_id === e.id).map((r) => [`${e.id}:${r.id}`, `${examName(e.id)} · ${r.title}`])]);
   const f = form([['target', 'Concurso e cargo', targets, targets[0]?.[0]], ['discipline', 'Disciplina', lookup('discipline'), ''], ['text', 'Tópicos da disciplina, como estão no edital', 'area', '']], 'Separar em aulas', async (d) => {
     if (!d.discipline || !d.text.trim()) return warn('Escolha a disciplina e cole os tópicos.');
@@ -443,17 +477,33 @@ function bulk() {
     const [examId, roleId] = d.target.split(':');
     preview.replaceChildren(hint(`${plan.length} aulas. Confira com o edital e desmarque o que não quiser.`),
       ...plan.map((l) => { l.box = el('input', { type: 'checkbox', checked: true }); return el('label', {}, l.box, ` ${l.title}: ${l.excerpt}`); }),
+      el('label', {}, check, ' Verificar se as fontes cobrem o edital (1 pedido por aula)'),
+      el('label', {}, approve, ' Aprovar o plano de cada aula antes da redação'),
       button('Criar e gerar automaticamente', async () => {
         for (const l of plan.filter((x) => x.box.checked && !x.done)) {
           const { id } = await api('/topics', 'POST', { examId, roleId, discipline: d.discipline, title: l.title, slug: slugify(l.title, data.topics), is_free_sample: false, position: '' });
-          await api('/auto', 'POST', { topicId: id, excerpt: l.excerpt });
+          await api('/auto', 'POST', { topicId: id, excerpt: l.excerpt, check: check.checked, approve: approve.checked });
           l.done = true;
           data = await api('/overview');
         }
         show(); say('Aulas na fila. Elas serão geradas aos poucos, como rascunho para revisão.');
       }, '', 'Criando…'));
   }, 'Lendo o edital…');
-  api('/auto').then(({ items }) => status.replaceChildren(...(items.length ? [hint(`Na fila de pesquisa de fontes: ${items.length}`), ...items.filter((x) => x.last_error).map((x) => hint(`${x.title}: ${x.last_error}${x.attempts >= 4 ? ' (parou após 4 tentativas)' : ''}`))] : []))).catch(() => {});
+  const refresh = () => api('/auto').then(({ items }) => {
+    const waiting = items.filter((x) => !x.held);
+    status.replaceChildren(...(waiting.length ? [hint(`Na fila de preparação: ${waiting.length}`)] : []),
+      ...waiting.filter((x) => x.last_error).map((x) => hint(`${x.title}: ${x.last_error}${x.attempts >= 4 ? ' (parou após 4 tentativas)' : ''}`)),
+      ...items.filter((x) => x.held).map((x) => {
+        const sections = el('textarea', { rows: 6, value: x.plan.sections });
+        sections.setAttribute('aria-label', 'Seções e objetivos');
+        const send = (body, message) => async () => { await api(`/auto/${x.id}`, 'POST', body()); say(message); await refresh(); };
+        return el('div', { className: 'card' }, el('b', { textContent: `Aguardando você: ${x.title}` }),
+          ...(x.plan.missing.length ? [hint(`Sem fonte suficiente: ${x.plan.missing.join('; ')}. Anexe fontes na aula e verifique de novo, ou gere sem esses itens.`)] : []), sections,
+          button(x.plan.missing.length ? 'Gerar sem os itens em falta' : 'Aprovar e gerar', send(() => ({ sections: sections.value }), 'Aula enviada para geração.')),
+          button('Verificar de novo', send(() => ({ recheck: true }), 'Verificação reagendada.')));
+      }), button('Atualizar fila', refresh));
+  }).catch((err) => status.replaceChildren(hint(err.message)));
+  refresh();
   return el('details', { className: 'card' }, el('summary', { textContent: 'Gerar aulas em lote pelo edital' }), f, preview, status);
 }
 
@@ -488,7 +538,7 @@ function peer(id, t, text) {
     out.replaceChildren(hint(issues.length ? `${issues.length} apontamento(s) da última revisão.` : 'Nenhum problema apontado.'), ...issues.map((i) => {
       const fix = el('textarea', { rows: 3, value: i.suggestion ?? '' });
       fix.setAttribute('aria-label', 'Correção');
-      const card = el('div', { className: 'card' }, el('b', { textContent: `Gravidade ${i.severity} · ${i.question ? `questão ${i.question}` : 'texto da aula'}` }),
+      const card = el('div', { className: 'card' }, el('b', { textContent: `${i.status ? `${i.status} · ` : ''}Gravidade ${i.severity} · ${i.question ? `questão ${i.question}` : 'texto da aula'}` }),
         ...(i.quote ? [el('p', { textContent: `Trecho: ${i.quote}` })] : []), el('p', { textContent: i.problem }), fix);
       card.append(button('Aplicar correção', async () => {
         if (!i.quote) return warn('É um item ausente: inclua o texto manualmente.');
@@ -510,7 +560,64 @@ function peer(id, t, text) {
     }));
   };
   api(`/topics/${id}/review`).then(draw).catch((err) => out.replaceChildren(hint(err.message)));
-  return el('div', {}, button('Verificar agora', async () => draw(await api(`/topics/${id}/review`, 'POST', {})), '', 'Revisando…'), out);
+  return el('div', {}, button('Verificar agora', async () => draw(await api(`/topics/${id}/review`, 'POST', {})), '', 'Revisando…'), out, citations(id), flashcards(id), references(id));
+}
+
+function flashcards(id) {
+  const list = el('div');
+  let rows = [];
+  const draw = ({ cards }) => {
+    rows = cards.map((c) => {
+      const front = el('input', { value: c.front });
+      const back = el('textarea', { rows: 2, value: c.back });
+      front.setAttribute('aria-label', 'Pergunta');
+      back.setAttribute('aria-label', 'Resposta');
+      const row = { read: () => ({ ...c, front: front.value, back: back.value }) };
+      row.node = el('div', { className: 'card' }, front, back, button('Remover', () => { rows.splice(rows.indexOf(row), 1); row.node.remove(); }));
+      return row;
+    });
+    list.replaceChildren(...rows.map((r) => r.node));
+  };
+  api(`/topics/${id}/flashcards`).then(draw).catch((err) => list.replaceChildren(hint(err.message)));
+  return el('div', {}, el('h4', { textContent: 'Flashcards' }),
+    button('Gerar flashcards', async () => draw(await api(`/topics/${id}/flashcards`, 'POST', {})), '', 'Gerando…'), list,
+    button('Salvar flashcards', async () => { draw(await api(`/topics/${id}/flashcards`, 'PUT', { cards: rows.map((r) => r.read()) })); say('Flashcards salvos.'); }, '', 'Salvando…'));
+}
+
+function references(id) {
+  const list = el('div');
+  let rows = [];
+  const add = (r = {}) => {
+    const inputs = [['author', 'Autor'], ['title', 'Título'], ['edition', 'Edição'], ['publisher', 'Editora ou órgão'], ['year', 'Ano'], ['url', 'Link']].map(([name, label]) => {
+      const input = el('input', { name, value: r[name] ?? '', placeholder: label });
+      input.setAttribute('aria-label', label);
+      return input;
+    });
+    const row = { read: () => Object.fromEntries(inputs.map((i) => [i.name, i.value])) };
+    row.node = el('div', { className: 'card' }, ...inputs, button('Remover', () => { rows.splice(rows.indexOf(row), 1); row.node.remove(); }));
+    rows.push(row);
+    list.append(row.node);
+  };
+  const draw = ({ references: items }) => { rows = []; list.replaceChildren(); items.forEach(add); };
+  api(`/topics/${id}/references`).then(draw).catch((err) => list.replaceChildren(hint(err.message)));
+  return el('div', {}, el('h4', { textContent: 'Referências mostradas ao aluno' }),
+    hint('Só aparecem depois de salvas. Confira cada dado e mantenha apenas o que realmente serviu de base.'),
+    button('Sugerir pelas fontes citadas', async () => draw(await api(`/topics/${id}/references`, 'POST', {})), '', 'Lendo as fontes…'),
+    button('Adicionar manualmente', () => add()), list,
+    button('Salvar referências', async () => { draw(await api(`/topics/${id}/references`, 'PUT', { references: rows.map((r) => r.read()) })); say('Referências salvas.'); }, '', 'Salvando…'));
+}
+
+function citations(id) {
+  const box = el('div');
+  api(`/topics/${id}/citations`).then(({ paragraphs, chunks }) => {
+    if (!paragraphs.length) return box.replaceChildren(hint('Sem citações: aula antiga, ou fontes sem texto extraível.'));
+    const bad = paragraphs.filter((p) => !p.ids.length || p.unknown.length);
+    const item = (p) => el('details', {}, el('summary', { textContent: `${p.unknown.length ? 'ID inexistente' : p.ids.length ? p.ids.join(', ') : 'sem fonte'} · ${p.text}` }),
+      ...p.ids.map((c) => el('p', { textContent: chunks[c] ? `[${c}] ${chunks[c].title}${chunks[c].page ? `, p. ${chunks[c].page}` : ''}: ${chunks[c].content}` : `[${c}] a fonte foi removida` })));
+    box.replaceChildren(el('h4', { textContent: 'Citações da geração' }), hint(`${paragraphs.length - bad.length} parágrafo(s) com fonte e ${bad.length} a conferir. Referem-se ao texto como foi gerado, antes das suas edições.`), ...bad.map(item),
+      el('details', {}, el('summary', { textContent: 'Ver parágrafos com fonte' }), ...paragraphs.filter((p) => p.ids.length).map(item)));
+  }).catch((err) => box.replaceChildren(hint(err.message)));
+  return box;
 }
 
 const kindOf = (x) => (x.url ? 'Link' : x.mime === 'application/pdf' ? 'PDF' : 'Texto');

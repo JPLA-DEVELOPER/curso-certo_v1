@@ -136,3 +136,9 @@ nav .ic{margin-right:4px}main+footer .legal{text-align:center}
 nav button.icon{width:40px;min-height:40px;padding:0;background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:50%;box-shadow:none}nav button.icon .ic{margin:0}nav button[hidden]{display:none}
 #notes{position:absolute;right:10px;top:100%;width:min(340px,calc(100vw - 20px));max-height:60vh;overflow:auto;z-index:20}#notes ul{list-style:none;padding:0}#notes li a{display:block;padding:8px 0;border-bottom:1px solid var(--line)}
 .pw{display:flex;gap:6px;align-items:center}.pw input{flex:1;min-width:0}.pw button.eye,main .pw button.eye{width:44px;min-height:44px;padding:0;flex:none;background:#fff;color:var(--ink);border:1px solid var(--line);box-shadow:none}
+td,th{padding:6px 8px;text-align:left;border-bottom:1px solid var(--line);font-size:.85rem}table{border-collapse:collapse;width:100%}
+.tabs{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px}main .tabs button{width:auto;flex:none;min-height:36px;background:transparent;color:var(--ink);border:1px solid var(--line);box-shadow:none}main .tabs button[aria-pressed=true]{background:var(--ink);color:#fff}
+.box.fluxo ol{list-style:none;padding:0;counter-reset:f}.box.fluxo li{counter-increment:f;border:1px solid var(--line);border-radius:10px;padding:8px 12px;text-align:center}.box.fluxo li::before{content:counter(f) ". ";font-weight:700}.box.fluxo li+li{margin-top:26px;position:relative}.box.fluxo li+li::after{content:"↓";position:absolute;top:-25px;left:50%}
+.cards details{padding:10px 0;border-bottom:1px solid var(--line)}.cards summary{cursor:pointer;font-weight:600}.cards small{display:block;font-weight:400}
+.refs li{margin-bottom:8px;overflow-wrap:anywhere;font-size:.9rem}
+.ai{display:inline-flex;vertical-align:middle;opacity:.85}pre.mermaid{overflow-x:auto;text-align:center;background:#fff;border-radius:10px;padding:8px}

@@ -1,6 +1,6 @@
 export const h = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const inline = (s) => h(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
-const BOX = { dica: 'Dica', atencao: 'Atenção', exemplo: 'Exemplo' };
+const BOX = { dica: 'Dica', atencao: 'Atenção', exemplo: 'Exemplo', fluxo: 'Passo a passo' };
 
 export function md(source) {
   const lines = String(source ?? '').split('\n');
@@ -8,9 +8,14 @@ export function md(source) {
   const take = (re) => { const found = []; while (lines.length && re.test(lines[0])) found.push(lines.shift()); return found; };
   while (lines.length) {
     const line = lines[0];
-    if (/^>/.test(line)) {
+    if (/^```mermaid\s*$/.test(line)) {
+      lines.shift();
+      const code = take(/^(?!```)/);
+      lines.shift();
+      out += `<pre class="mermaid">${h(code.join('\n'))}</pre>`;
+    } else if (/^>/.test(line)) {
       const body = take(/^>/).map((l) => l.replace(/^> ?/, ''));
-      const kind = /^\[!(dica|atencao|exemplo)\]/i.exec(body[0])?.[1].toLowerCase();
+      const kind = /^\[!(dica|atencao|exemplo|fluxo)\]/i.exec(body[0])?.[1].toLowerCase();
       if (kind) body[0] = body[0].replace(/^\[!\w+\] */, '');
       out += `<aside class="box ${kind ?? ''}">${kind ? `<b>${BOX[kind]}</b>` : ''}${md(body.join('\n'))}</aside>`;
     } else if (/^\|/.test(line)) {

@@ -97,3 +97,54 @@ new MutationObserver(() => document.querySelectorAll('input[type=password]:not([
   input.replaceWith(box);
   box.append(input, eye);
 })).observe(document.body, { childList: true, subtree: true });
+
+// diagramas: a biblioteca (hospedada no próprio site) só é baixada quando há um diagrama na tela
+let mermaidReady;
+function drawDiagrams() {
+  const nodes = [...document.querySelectorAll('pre.mermaid:not([data-seen])')];
+  if (!nodes.length) return;
+  for (const n of nodes) n.dataset.seen = '1';
+  mermaidReady ??= new Promise((resolve, reject) => {
+    const script = Object.assign(document.createElement('script'), { src: '/vendor/mermaid.min.js', onerror: reject });
+    script.onload = () => { window.mermaid.initialize({ startOnLoad: false, securityLevel: 'strict' }); resolve(window.mermaid); };
+    document.head.append(script);
+  });
+  mermaidReady.then((m) => m.run({ nodes, suppressErrors: true })).catch(() => {});
+}
+
+// marca o que usa IA e consome a cota
+const AI = {
+  'Separar em aulas': '1 pedido ao Gemini por disciplina',
+  'Criar e gerar automaticamente': 'Por aula: busca, geração (1 ou 2) e revisão; verificação do edital e OCR quando houver',
+  'Buscar fontes': '1 pedido ao modelo de busca',
+  'Verificar agora': '1 pedido ao modelo de revisão',
+  'Verificar de novo': '1 pedido ao modelo de geração',
+  'Aprovar e gerar': '1 ou 2 pedidos de geração e 1 de revisão',
+  'Gerar sem os itens em falta': '1 ou 2 pedidos de geração e 1 de revisão',
+  'Gerar texto e questões': '1 ou 2 pedidos de geração e 1 de revisão',
+  'Gerar agora': '1 ou 2 pedidos de geração',
+  'Gerar flashcards': '1 pedido de geração',
+  'Sugerir pelas fontes citadas': '1 pedido de geração',
+  'Gerar com IA': 'Usa 1 pedido de geração',
+  'Gerar rascunho com IA': '1 pedido de geração',
+  'Gerar de novo com IA': '1 pedido de geração',
+};
+function markAi() {
+  for (const button of document.querySelectorAll('button')) {
+    const cost = AI[button.textContent.trim()];
+    if (!cost || button.querySelector('.ai')) continue;
+    const mark = Object.assign(document.createElement('span'), { className: 'ai', title: `Usa IA. ${cost}` });
+    mark.innerHTML = ic('sparkles');
+    mark.setAttribute('role', 'img');
+    mark.setAttribute('aria-label', 'usa IA');
+    button.append(' ', mark);
+  }
+  if (location.pathname === '/admin.html' && !document.querySelector('#aiLegend')) {
+    const legend = Object.assign(document.createElement('details'), { id: 'aiLegend', className: 'card' });
+    legend.innerHTML = `<summary>${ic('sparkles')} Onde a IA é usada</summary><ul>${Object.entries(AI).map(([name, cost]) => `<li><b>${name}</b>: ${cost}</li>`).join('')}</ul>`;
+    document.querySelector('main')?.before(legend);
+  }
+}
+new MutationObserver(() => { markAi(); drawDiagrams(); }).observe(document.body, { childList: true, subtree: true });
+markAi();
+drawDiagrams();
