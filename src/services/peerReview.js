@@ -27,7 +27,7 @@ export async function reviewTopic(topicId) {
   const questions = t.questions.map((q) => ({ question: q.num, statement: q.statement, options: q.options, answer: q.answer, comment: q.comment }));
   content.push({ text: `AULA: ${t.title}\n${t.content_md}\n\nQUESTÕES:\n${JSON.stringify(questions)}` });
   const res = await aiFetch(`https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`, {
-    method: 'POST', signal: AbortSignal.timeout(240_000),
+    task: 'revisao', check: (v) => { if (!Array.isArray(v)) throw new Error('esperava uma lista'); }, method: 'POST', signal: AbortSignal.timeout(240_000),
     headers: { 'content-type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
     body: JSON.stringify({ systemInstruction: { parts: [{ text: RULES }] }, contents: [{ role: 'user', parts: content }],
       generationConfig: { responseMimeType: 'application/json' } }),
@@ -37,6 +37,8 @@ export async function reviewTopic(topicId) {
   if (out?.finishReason !== 'STOP') throw new Error(`revisão incompleta (${out?.finishReason ?? 'sem resposta'})`);
   const text = out.content.parts.filter((p) => !p.thought).map((p) => p.text ?? '').join('');
   const issues = JSON.parse(text.slice(text.indexOf('['), text.lastIndexOf(']') + 1));
+  const order = { alta: 0, 'média': 1, baixa: 2 };
+  issues.sort((a, b) => (order[a.severity] ?? 3) - (order[b.severity] ?? 3));
   await save(topicId, t.content_md, issues, null);
   return { issues };
 }
@@ -45,7 +47,7 @@ const save = (id, md, issues, error) => pool.query(`INSERT INTO topic_reviews (t
   ON CONFLICT (topic_id) DO UPDATE SET content_hash=$2, issues=$3, error=$4, created_at=now()`,
   [id, createHash('md5').update(md).digest('hex'), issues && JSON.stringify(issues), error]);
 
-export const lastReview = async (id) => (await pool.query('SELECT issues, error, created_at FROM topic_reviews WHERE topic_id = $1', [id])).rows[0] ?? {};
+export const lastReview = async (id) => (await pool.query('SELECT r.issues, r.error, r.created_at, r.content_hash <> md5(t.content_md) AS stale FROM topic_reviews r JOIN topics t ON t.id = r.topic_id WHERE r.topic_id = $1', [id])).rows[0] ?? {};
 
 // revisa sozinha cada aula recém-gerada (e a regenerada, se ninguém a salvou à mão)
 // com o revisor limitado ou fora do ar, a revisão espera e a geração continua

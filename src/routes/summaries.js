@@ -75,8 +75,8 @@ summaries.post('/:id/summary/generate', limit, ...KEY, async (req, res) => {
   const { mode } = body.data;
   try {
     if (!env.GEMINI_API_KEY) throw new Error('sem chave');
-    const generate = createGemini({ apiKey: env.GEMINI_API_KEY, model: await currentModel() });
-    const out = JSON.parse(await generate({ system: `${BASE} ${MODES[mode]}`, prompt: `${req.lesson.title}\n\n${req.lesson.summary_md}` }));
+    const generate = createGemini({ apiKey: env.GEMINI_API_KEY, model: await currentModel(), task: 'resumo_aluno' });
+    const out = JSON.parse(await generate({ check: (v) => { if (mode === 'mapa') mapShape.parse(v); else z.string().min(1).parse(v.resumo); }, system: `${BASE} ${MODES[mode]}`, prompt: `${req.lesson.title}\n\n${req.lesson.summary_md}` }));
     return res.json(mode === 'mapa' ? { map: mapShape.parse(out) } : { markdown: z.string().min(1).max(20000).parse(out.resumo) });
   } catch (err) {
     req.log.error({ err }, 'resumo não gerado');

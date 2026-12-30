@@ -4,10 +4,10 @@ export class GeminiError extends Error {
     super(message); Object.assign(this, { status, retryAfterSeconds, daily });
   }
 }
-export function createGemini({ apiKey, model, fetchImpl = aiFetch }) {
-  return async ({ system, prompt, files = [] }) => {
+export function createGemini({ apiKey, model, task, fetchImpl = aiFetch }) {
+  return async ({ system, prompt, files = [], check, task: step }) => {
     const res = await fetchImpl(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-      method: 'POST', signal: AbortSignal.timeout(180_000),
+      task: step ?? task, check, method: 'POST', signal: AbortSignal.timeout(180_000),
       headers: { 'x-goog-api-key': apiKey, 'Content-Type': 'application/json' },
       body: JSON.stringify({ systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: prompt }, ...files] }],
         generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 32768 } }),

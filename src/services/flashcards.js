@@ -14,5 +14,5 @@ export async function saveCards(id, list) {
 export async function makeCards(id) {
   const t = (await pool.query('SELECT content_md FROM topics WHERE id = $1 AND (published OR reviewed_at IS NOT NULL)', [id])).rows[0];
   if (!t?.content_md) throw Object.assign(new Error('aula não aprovada'), { code: 'not_approved' });
-  return saveCards(id, await geminiJson([{ text: `Crie de 8 a 15 flashcards de revisão usando apenas a AULA abaixo: conceitos, comparações e erros comuns, um por ideia, sem repetir. Responda em JSON: [{"front":"pergunta","back":"resposta curta","hint":"dica"}]\n\nAULA:\n${t.content_md}` }]));
+  return saveCards(id, await geminiJson([{ text: `Crie de 8 a 15 flashcards de revisão usando apenas a AULA abaixo: conceitos, comparações e erros comuns, um por ideia, sem repetir. Responda em JSON: [{"front":"pergunta","back":"resposta curta","hint":"dica"}]\n\nAULA:\n${t.content_md}` }], { task: 'flashcards', check: (v) => { if (!clean(v).length) throw new Error('lista de flashcards vazia'); } }));
 }

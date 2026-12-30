@@ -13,7 +13,7 @@ try {
   if (!env.GEMINI_API_KEY) throw new Error('GEMINI_API_KEY ausente');
   const model = await currentModel();
   const run = createWorker({ repo, model, intervalMs: env.GEMINI_MIN_INTERVAL_MS, log: logger,
-    generate: createGemini({ apiKey: env.GEMINI_API_KEY, model }) });
+    generate: createGemini({ apiKey: env.GEMINI_API_KEY, model, task: 'aula' }) });
   const deadline = Date.now() + Number(values.budget) * 1000;
   for (let i = 0; i < Number(values.max) && Date.now() < deadline; i++) {
     if (['empty', 'gated', 'quota'].includes(await run(deadline))) break;

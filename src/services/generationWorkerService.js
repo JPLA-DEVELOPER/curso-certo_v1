@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto';
 import { contentSchema, partSchema } from '../schemas/contentSchema.js';
 import { backoffMs } from '../workers/backoff.js';
+import { available, routeFor } from './localAi.js';
+import { localLesson } from './localLesson.js';
+// from '../workers/backoff.js';
 
 export const PROMPT_VERSION = 'v5';
 // parte editável no painel
@@ -56,7 +59,16 @@ export function createWorker({ repo, generate, model, intervalMs, log, sleep = (
         const files = sources.filter((x) => x.mime === 'application/pdf').map((x) => ({ inlineData: { mimeType: x.mime, data: x.data.toString('base64') } }));
         const prompt = buildPrompt(context, [job.source_text, ...texts].filter(Boolean).join('\n\n'));
         const system = `${job.instructions || DEFAULT_PROMPT}\n\n${FORMAT}\n${DIDACTIC}${/\[c\d+\]/.test(prompt) ? `\n${CITE}` : ''}`;
-        if (!part) {
+        // chat no PC: a aula sai em partes; PDF sem texto continua no caminho da API
+        if (!part && !files.length && (await routeFor('aula')).local && await available()) {
+          content = await localLesson({
+            header: buildPrompt(context, '').split('\n\nTexto-base')[0], rules: job.instructions || DEFAULT_PROMPT,
+            plan: job.source_text?.startsWith('PLANO') ? job.source_text : '',
+            source: [job.source_text?.startsWith('PLANO') ? '' : job.source_text, ...sources.filter((x) => x.mime === 'text/plain' && x.title !== 'Trecho do edital').map((x) => x.data.toString())].filter(Boolean).join('\n\n'),
+            excerpt: String(sources.find((x) => x.title === 'Trecho do edital')?.data ?? context.topic),
+            ask: (task, text, check) => generate({ task, check, system: 'Responda somente com o JSON pedido.', prompt: text }),
+          });
+        } else if (!part) {
           const first = json(await generate({ system: `${system}\n\n${DEPTH}`, prompt, files }));
           if (first.pending_sections?.length) {
             part = partSchema.parse(first);

@@ -1,4 +1,6 @@
 // Toda chamada ao Gemini passa por aqui: modelo em espera não recebe requisição.
+import { askLocal, routeFor } from './localAi.js';
+
 const LITE = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
 const FLASH = ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3-flash-preview'];
 const memory = new Map();
@@ -40,8 +42,18 @@ async function waitFor(res) {
   return [Date.now() + seconds * 1000, 'limite por minuto'];
 }
 
-export async function aiFetch(url, options) {
-  const wanted = decodeURIComponent(url.match(/models\/([^:]+):/)[1]);
+export async function aiFetch(url, { task, check, ...options }) {
+  let wanted = decodeURIComponent(url.match(/models\/([^:]+):/)[1]);
+  if (task) {
+    const route = await routeFor(task);
+    wanted = route.model || wanted;
+    url = url.replace(/models\/[^:]+:/, `models/${wanted}:`);
+    if (route.local) {
+      const text = await askLocal(task, JSON.parse(options.body), check);
+      if (text) return new Response(JSON.stringify({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text }] } }] }));
+      options.signal = AbortSignal.timeout(180_000); // o prazo antigo correu enquanto esperava o PC
+    }
+  }
   // a conta paga é opcional e só entra quando todos os modelos gratuitos estão em espera
   const accounts = [['gratuita', options.headers['x-goog-api-key']], ['paga', process.env.GEMINI_PAID_API_KEY]].filter(([, key]) => key);
   const waiting = new Set((await blocks()).map((b) => `${b.account}|${b.model}`));

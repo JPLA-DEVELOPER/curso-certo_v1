@@ -17,9 +17,9 @@ const SEARCH_MODEL = process.env.SEARCH_MODEL || 'gemini-2.5-flash-lite';
 const BLOCKED = /libgen|z-?lib|annas-archive|pdfdrive|lelivros|baixelivros|brainly|passeidireto|studocu|scribd|docsity|youtube|facebook|instagram|tiktok|reddit|wikipedia|pinterest/i;
 const score = (host) => (/\.(gov|leg|jus|mp|def)\.br$/.test(host) ? 3 : /\.edu\.br$|(^|\.)(usp|unicamp|ufc|ufmg|ufrj)\.br$/.test(host) ? 2 : 1);
 
-async function ask(model, body) {
+async function ask(model, body, task) {
   const res = await aiFetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-    method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY }, body: JSON.stringify(body), signal: AbortSignal.timeout(60_000),
+    task, method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY }, body: JSON.stringify(body), signal: AbortSignal.timeout(60_000),
   });
   if (!res.ok) {
     const reason = await res.json().then((b) => b.error?.message ?? '', () => '');
@@ -32,13 +32,13 @@ export async function splitSyllabus(discipline, text) {
   const out = await ask(await currentModel(), {
     contents: [{ parts: [{ text: `Disciplina: ${discipline}\nTrecho do edital:\n${text}\n\nDivida em aulas curtas, na ordem do edital, sem omitir nem acrescentar assunto. Responda em JSON: [{"title":"até 100 caracteres","excerpt":"tópicos e subtópicos, copiados do edital"}]` }] }],
     generationConfig: { responseMimeType: 'application/json' },
-  });
+  }, 'divisao');
   return JSON.parse(out.content.parts.map((p) => p.text ?? '').join(''))
     .filter((l) => l.title && l.excerpt).map((l) => ({ title: String(l.title).slice(0, 150), excerpt: String(l.excerpt).slice(0, 4000) }));
 }
 
 export async function searchSources(query) {
-  const out = await retryBusy((body) => ask(SEARCH_MODEL, body))({
+  const out = await retryBusy((body) => ask(SEARCH_MODEL, body, 'busca'))({
     contents: [{ parts: [{ text: `Pesquise na web fontes confiáveis, em português do Brasil, priorizando livros e obras de autores renomados da área (cite autor e título), depois sites oficiais e universidades. Use só páginas de acesso legal, como editoras, bibliotecas e repositórios abertos, nunca cópias piratas. Pedido: ${query}` }] }],
     tools: [{ google_search: {} }],
   });
@@ -104,7 +104,7 @@ async function step(enqueue) {
   if (await reviewNext()) return;
   const model = await currentModel();
   await createWorker({ repo: jobs, model, intervalMs: env.GEMINI_MIN_INTERVAL_MS, log: logger,
-    generate: createGemini({ apiKey: env.GEMINI_API_KEY, model }) })(Date.now() + 60_000);
+    generate: createGemini({ apiKey: env.GEMINI_API_KEY, model, task: 'aula' }) })(Date.now() + 60_000);
 }
 
 export function startAuto(enqueue) {

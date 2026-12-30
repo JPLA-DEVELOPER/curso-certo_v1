@@ -10,7 +10,7 @@ export const enqueue = (j) => one(
    WHERE generation_jobs.status IN ('failed','done') RETURNING id`,
   [j.examId, j.roleId, j.topicSlug, j.topicId, j.sourceText, j.sourceHash, j.cacheKey, j.maxAttempts, j.instructions]);
 
-export async function claim(staleMinutes = 10, jobId = null) {
+export async function claim(staleMinutes = 30, jobId = null) {
   // worker que morreu conta como tentativa
   await pool.query(`UPDATE generation_jobs SET status = 'failed', attempts = attempts + 1, locked_at = NULL, last_error = 'lock expirado'
     WHERE status = 'running' AND attempts + 1 >= max_attempts AND locked_at < now() - make_interval(mins => $1)`, [staleMinutes]);
