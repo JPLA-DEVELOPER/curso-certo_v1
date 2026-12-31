@@ -7,7 +7,7 @@ let dismiss, load, notify, explain, timer, box, panel, toggle, seen;
 export function startTasks(options) {
   ({ load, notify, explain, dismiss } = options);
   if (box) return refresh();
-  toggle = make('button', { type: 'button', className: 'task-toggle', textContent: '✨', title: 'Tarefas de IA', onclick: () => { panel.hidden = !panel.hidden; } });
+  toggle = make('button', { type: 'button', className: 'task-toggle', textContent: '✨', title: 'Tarefas de IA', onclick: () => { panel.hidden = !panel.hidden; if (!panel.hidden) refresh(); } });
   panel = make('div', { className: 'card task-panel', hidden: true });
   box = document.body.appendChild(make('div', { className: 'task-box' }, panel, toggle));
   return refresh();
@@ -49,5 +49,6 @@ export async function refresh() {
         make('small', { textContent: `${STATUS[t.status]} · ${new Date(t.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}${t.message ? ` · ${explain(t.message)}` : ''}` })))
         : [make('p', { className: 'muted', textContent: 'Nenhuma tarefa ainda.' })]));
   } catch { /* sem conexão: tenta de novo */ }
-  timer = setTimeout(refresh, active ? 4000 : 20_000);
+  // sem nada em andamento, não há consulta periódica: abrir a lista atualiza
+  if (active) timer = setTimeout(refresh, document.hidden ? 15_000 : 5000);
 }
