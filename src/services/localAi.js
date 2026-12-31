@@ -7,7 +7,7 @@ export const TASKS = {
   flashcards: 'Flashcards', referencias: 'Referências', divisao: 'Divisão do edital em aulas', resumo_aluno: 'Resumos dos alunos',
   pagina: 'Página do concurso', landing: 'Página do cargo', ocr: 'Leitura de PDF digitalizado', busca: 'Busca de fontes na web',
 };
-export const API_ONLY = ['ocr', 'busca'];
+export const API_ONLY = [];
 const MAX_CHARS = Number(process.env.LOCAL_AI_MAX_CHARS) || 60_000;
 const WAIT_MS = 8 * 60_000;
 
@@ -79,8 +79,8 @@ export function approve(raw, { prompt, start, end, check }) {
   return text;
 }
 
-async function run(task, text) {
-  const [job] = await query('INSERT INTO local_ai_jobs (task, prompt) VALUES ($1,$2) RETURNING id', [task, text]);
+async function run(task, text, file = null) {
+  const [job] = await query('INSERT INTO local_ai_jobs (task, prompt, file) VALUES ($1,$2,$3) RETURNING id', [task, text, file]);
   if (!job) return null;
   const deadline = Date.now() + WAIT_MS;
   try {
@@ -96,14 +96,17 @@ async function run(task, text) {
 
 export async function askLocal(task, body, check) {
   if ((await state()).tripped || !(await online())) return null;
-  const prompt = await toPrompt(body).catch(() => null);
+  // para ler PDF digitalizado o agente anexa o próprio arquivo no chat
+  const pdf = task === 'ocr' && body.contents[0].parts.find((p) => p.inlineData);
+  const file = pdf ? Buffer.from(pdf.inlineData.data, 'base64') : null;
+  const prompt = await toPrompt(pdf ? { ...body, contents: [{ parts: body.contents[0].parts.filter((p) => p.text) }] } : body).catch(() => null);
   if (!prompt) return null;
   let why = '';
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const code = randomBytes(4).toString('hex').toUpperCase();
     const [start, end] = [`INICIO-${code}`, `FIM-${code}`];
     const fix = why ? `\n\nA resposta anterior foi recusada: ${why}. Corrija.` : '';
-    const row = await run(task, wrap(prompt + fix, start, end));
+    const row = await run(task, wrap(prompt + fix, start, end), file);
     if (!row) return null;
     if (row.status === 'error') {
       if (row.error?.startsWith('bloqueio')) { await trip(row.error); return null; }

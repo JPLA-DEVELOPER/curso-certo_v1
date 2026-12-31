@@ -3,6 +3,7 @@ import { logger } from './config/logger.js';
 import { pool } from './db/pool.js';
 import { createApp } from './app.js';
 import { enqueueTopic } from './routes/admin.js';
+import { resume } from './services/taskQueue.js';
 import { startAuto } from './services/autoLessons.js';
 
 if (!env.IP_HASH_SECRET) throw new Error('IP_HASH_SECRET ausente');
@@ -15,6 +16,7 @@ if (adminEmail?.includes('@')) {
 const server = createApp().listen(env.PORT, () => logger.info({ port: env.PORT, publicUrl: env.PUBLIC_URL }, 'servidor iniciado'));
 
 startAuto(enqueueTopic);
+resume().catch((err) => logger.error({ err }, 'fila de IA não retomada'));
 
 for (const signal of ['SIGTERM', 'SIGINT']) {
   process.once(signal, () => {

@@ -76,6 +76,8 @@ router.put('/api/my/syllabus/:id', auth(), validate(s.syllabusMarks), async (req
   res.json({ ok: true });
 });
 router.use('/api/my/refunds', refunds);
+router.get('/api/my/courses/:id/cards', auth(), validate(s.byId), student.cards);
+router.post('/api/my/cards', auth(), student.gradeCard);
 router.get('/api/my/courses', auth(), student.list);
 router.get('/api/my/courses/:id', auth(), validate(s.byId), student.detail);
 router.get('/api/my/courses/:id/errors', auth(), validate(s.byId), student.questions('erros'));

@@ -1,3 +1,4 @@
+import { ACCESS } from './catalogRepository.js';
 import { pool } from '../db/pool.js';
 const rows = async (sql, p) => (await pool.query(sql, p)).rows;
 
@@ -42,3 +43,20 @@ export const questions = (userId, roleId, kind) => rows(
 
 export const settings = async (userId) => (await rows('SELECT review_interval_days AS days, daily_review_limit AS "limit", review_include AS include FROM users WHERE id = $1', [userId]))[0];
 export const saveSettings = (userId, v) => pool.query('UPDATE users SET review_interval_days = $2, daily_review_limit = $3, review_include = $4 WHERE id = $1', [userId, v.days, v.limit, v.include]);
+
+export const cards = (userId, roleId) => rows(
+  `SELECT t.id::int AS "topicId", t.title, t.discipline, c.card->>'front' AS front, c.card->>'back' AS back, c.card->>'hint' AS hint,
+     v.due_at IS NULL AS fresh, COALESCE(v.due_at <= now(), false) AS due
+   FROM roles r JOIN ${LESSONS}
+   CROSS JOIN LATERAL jsonb_array_elements(COALESCE(t.flashcards_json, '[]'::jsonb)) WITH ORDINALITY AS c(card, n)
+   LEFT JOIN card_reviews v ON v.user_id = $1 AND v.topic_id = t.id AND v.card_key = md5(c.card->>'front')
+   WHERE r.id = $2 ORDER BY t.discipline, t.position, t.id, c.n`, [userId, roleId]);
+
+// acertou: volta em 1, 3, 7, 15, 30 e 60 dias; errou: volta hoje
+export const gradeCard = (userId, topicId, front, knew) => pool.query(
+  `INSERT INTO card_reviews (user_id, topic_id, card_key, box, due_at)
+   SELECT $1, t.id, md5($3::text), CASE WHEN $4::boolean THEN 1 ELSE 0 END, now() + CASE WHEN $4::boolean THEN interval '1 day' ELSE interval '0' END
+   FROM topics t WHERE t.id = $2 AND t.published AND ${ACCESS}
+   ON CONFLICT (user_id, topic_id, card_key) DO UPDATE SET box = CASE WHEN $4::boolean THEN least(card_reviews.box + 1, 6) ELSE 0 END,
+     due_at = now() + CASE WHEN $4::boolean THEN make_interval(days => (ARRAY[1,3,7,15,30,60])[least(card_reviews.box + 1, 6)]) ELSE interval '0' END`,
+  [userId, topicId, front, knew]);

@@ -5,18 +5,27 @@ import { logger } from '../config/logger.js';
 const PARALLEL = 2;
 const waiting = [];
 let running = 0;
-// o que ficou pendente antes de um reinício não vai terminar
+const handlers = {}; // tarefas que recomeçam sozinhas depois de um reinício
+export const resumable = (kind, fn) => { handlers[kind] = fn; };
 let boot;
-const ready = () => (boot ??= pool.query(`UPDATE ai_tasks SET status = 'error', level = 'error', message = 'Interrompida: o servidor reiniciou. Peça de novo.', finished_at = now() WHERE status IN ('queued','running')`)
-  .catch((err) => { boot = null; throw err; }));
-
+async function recover() {
+  await pool.query(`UPDATE ai_tasks SET status = 'error', level = 'error', message = 'Interrompida: o servidor reiniciou. Peça de novo.', finished_at = now() WHERE status IN ('queued','running') AND NOT (kind = ANY($1))`, [Object.keys(handlers)]);
+  const { rows } = await pool.query(`UPDATE ai_tasks SET status = 'queued' WHERE status IN ('queued','running') AND topic_id IS NOT NULL RETURNING id::int, kind, topic_id::int AS topic`);
+  for (const r of rows.sort((a, b) => a.id - b.id)) {
+    const key = `${r.kind}:${r.topic}`;
+    pending.set(key, Promise.resolve(r.id));
+    waiting.push({ id: r.id, kind: r.kind, fn: (step) => handlers[r.kind](r.topic, step).finally(() => pending.delete(key)) });
+  }
+  pump();
+}
+export const resume = () => (boot ??= recover().catch((err) => { boot = null; throw err; }));
 const finish = (id, status, level, message, result) => pool.query('UPDATE ai_tasks SET status = $2, level = $3, message = $4, result = $5, finished_at = now() WHERE id = $1',
   [id, status, level, String(message).slice(0, 400), result === undefined ? null : JSON.stringify(result)]);
 
 async function execute({ id, fn }) {
   try {
     await pool.query("UPDATE ai_tasks SET status = 'running' WHERE id = $1", [id]);
-    const { message = 'Concluído.', level = 'ok', result } = (await fn()) ?? {};
+    const { message = 'Concluído.', level = 'ok', result } = (await fn((m) => pool.query('UPDATE ai_tasks SET message = $2 WHERE id = $1', [id, m]))) ?? {};
     await finish(id, 'done', level, message, result);
   } catch (err) {
     logger.error({ err, taskId: id }, 'tarefa de IA falhou');
@@ -24,14 +33,20 @@ async function execute({ id, fn }) {
     await finish(id, 'error', 'error', code).catch(() => {});
   }
 }
+let autos = 0; // uma aula automática por vez, para sobrar lugar aos outros pedidos
 function pump() {
-  while (running < PARALLEL && waiting.length) {
+  while (running < PARALLEL) {
+    const i = waiting.findIndex((t) => t.kind !== 'auto' || !autos);
+    if (i < 0) return;
+    const [task] = waiting.splice(i, 1);
+    const auto = task.kind === 'auto';
     running += 1;
-    execute(waiting.shift()).finally(() => { running -= 1; pump(); });
+    autos += auto;
+    execute(task).finally(() => { running -= 1; autos -= auto; pump(); });
   }
 }
 async function create(kind, label, topicId) {
-  await ready();
+  await resume();
   if (topicId) label = `${label}: ${(await pool.query('SELECT title FROM topics WHERE id = $1', [topicId])).rows[0]?.title ?? topicId}`;
   return Number((await pool.query('INSERT INTO ai_tasks (kind, label, topic_id) VALUES ($1,$2,$3) RETURNING id', [kind, label, topicId])).rows[0].id);
 }
@@ -39,7 +54,7 @@ const pending = new Map(); // o mesmo pedido em andamento não entra duas vezes
 export async function submit({ kind, label, topicId = null, key = `${kind}:${topicId}` }, fn) {
   if (!pending.has(key)) {
     pending.set(key, create(kind, label, topicId).then((id) => {
-      waiting.push({ id, fn: () => fn().finally(() => pending.delete(key)) });
+      waiting.push({ id, kind, fn: (step) => fn(step).finally(() => pending.delete(key)) });
       pump();
       return id;
     }).catch((err) => { pending.delete(key); throw err; }));
@@ -53,9 +68,11 @@ export async function tracked(kind, label, fn) {
   try { const out = await fn(); await finish(id, 'done', 'ok', 'Concluído.'); return out; } catch (err) { await finish(id, 'error', 'error', err.message); throw err; }
 }
 export async function list() {
-  await ready();
-  const tasks = (await pool.query('SELECT id::int, kind, label, topic_id::int, status, level, message, created_at, finished_at FROM ai_tasks ORDER BY id DESC LIMIT 30')).rows;
+  await resume();
+  const tasks = (await pool.query('SELECT id::int, kind, label, topic_id::int, status, level, message, created_at, finished_at FROM ai_tasks WHERE NOT dismissed ORDER BY id DESC LIMIT 100')).rows;
   const auto = (await pool.query(`SELECT (SELECT count(*)::int FROM generation_jobs WHERE status IN ('pending','running','retry')) AS lessons, (SELECT count(*)::int FROM auto_queue WHERE NOT held AND attempts < 4) AS preparing`)).rows[0];
   return { tasks, auto };
 }
+// sem id, fecha todas as terminadas
+export const dismiss = (id = null) => pool.query("UPDATE ai_tasks SET dismissed = true WHERE status IN ('done','error') AND ($1::bigint IS NULL OR id = $1)", [id]);
 export const lastResult = async (kind, topicId) => (await pool.query("SELECT result FROM ai_tasks WHERE kind = $1 AND topic_id = $2 AND status = 'done' ORDER BY id DESC LIMIT 1", [kind, topicId])).rows[0]?.result ?? null;

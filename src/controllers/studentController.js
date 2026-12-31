@@ -42,3 +42,16 @@ export async function saveReviews(req, res) {
   await repo.saveSettings(req.userId, req.valid.body);
   res.json({ ok: true });
 }
+
+export async function cards(req, res) {
+  const { id } = req.valid.params;
+  const course = await owned(req.userId, id);
+  fresh(res).json({ course, data: await repo.cards(req.userId, id) });
+}
+export async function gradeCard(req, res) {
+  const topicId = Number(req.body?.topicId);
+  const front = String(req.body?.front ?? '');
+  if (!Number.isInteger(topicId) || topicId < 1 || !front || front.length > 2000) throw new HttpError(400, 'validation_error');
+  await repo.gradeCard(req.userId, topicId, front, req.body.knew === true);
+  res.json({ ok: true });
+}

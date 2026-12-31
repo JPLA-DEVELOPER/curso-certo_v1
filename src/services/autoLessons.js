@@ -1,4 +1,5 @@
 import { aiFetch } from './aiRouter.js';
+import { askLocal, routeFor } from './localAi.js';
 import { env } from '../config/env.js';
 import { logger } from '../config/logger.js';
 import { pool } from '../db/pool.js';
@@ -7,7 +8,7 @@ import * as prompts from '../repositories/promptRepository.js';
 import { currentModel } from '../repositories/settingsRepository.js';
 import { createGemini, retryBusy } from './geminiClient.js';
 import { createWorker } from './generationWorkerService.js';
-import { reviewNext } from './peerReview.js';
+import { lastReview, reviewNext, reviewTopic } from './peerReview.js';
 import { makePlan, planText } from './lessonPlan.js';
 import { sourceScope } from './coverage.js';
 import { readLink } from './linkReader.js';
@@ -37,12 +38,21 @@ export async function splitSyllabus(discipline, text) {
     .filter((l) => l.title && l.excerpt).map((l) => ({ title: String(l.title).slice(0, 150), excerpt: String(l.excerpt).slice(0, 4000) }));
 }
 
+const searchPrompt = (query) => `Pesquise na web fontes confiáveis, em português do Brasil, priorizando sites oficiais, universidades e obras de autores renomados. Só páginas de acesso legal. Pedido: ${query}`;
+// pelo chat do PC; endereços inventados caem depois, na leitura da página
+async function searchInChat(query) {
+  if (!(await routeFor('busca')).local) return null;
+  const text = await askLocal('busca', { contents: [{ parts: [{ text: `${searchPrompt(query)}\nJSON: {"fontes":[{"url":"https://..."}]} com até 10 endereços completos que você realmente encontrou na busca.` }] }] },
+    (v) => { if (!v.fontes?.length) throw new Error('nenhuma fonte'); });
+  return text ? JSON.parse(text).fontes.map((f) => String(f.url)).slice(0, 10) : null;
+}
+
 export async function searchSources(query) {
-  const out = await retryBusy((body) => ask(SEARCH_MODEL, body, 'busca'))({
-    contents: [{ parts: [{ text: `Pesquise na web fontes confiáveis, em português do Brasil, priorizando livros e obras de autores renomados da área (cite autor e título), depois sites oficiais e universidades. Use só páginas de acesso legal, como editoras, bibliotecas e repositórios abertos, nunca cópias piratas. Pedido: ${query}` }] }],
-    tools: [{ google_search: {} }],
-  });
-  const chunks = (out?.groundingMetadata?.groundingChunks ?? []).map((c) => c.web?.uri).filter(Boolean).slice(0, 10);
+  let chunks = await searchInChat(query);
+  if (!chunks) {
+    const out = await retryBusy((body) => ask(SEARCH_MODEL, body, 'busca'))({ contents: [{ parts: [{ text: searchPrompt(query) }] }], tools: [{ google_search: {} }] });
+    chunks = (out?.groundingMetadata?.groundingChunks ?? []).map((c) => c.web?.uri).filter(Boolean).slice(0, 10);
+  }
   // o Google devolve links de redirecionamento: troca pelo endereço real
   const urls = await Promise.all(chunks.map((uri) => fetch(uri, { redirect: 'manual', signal: AbortSignal.timeout(8000) })
     .then((r) => r.headers.get('location') || uri).catch(() => null)));
@@ -51,21 +61,68 @@ export async function searchSources(query) {
     .sort((a, b) => score(b.domain) - score(a.domain));
 }
 
+async function addFound(topicId, query) {
+  let added = 0;
+  for (const found of await searchSources(query)) { // já vêm com as confiáveis na frente
+    if (added === 3) break;
+    const content = await readLink(found.url).catch(() => null);
+    if (!content || (content.mime === 'application/pdf' && content.data.length > 4e6)) continue;
+    await prompts.addSource(topicId, { title: found.domain, url: found.url, ...content });
+    added += 1;
+  }
+  return added;
+}
+
+// fontes -> aula -> revisão, parando no rascunho para o administrador publicar
+export async function autoLesson({ topicId, instructions, enqueue, step, resume = false }) {
+  const t = (await pool.query("SELECT title, discipline, published, coalesce(content_md, '') <> '' AS written FROM topics WHERE id = $1", [topicId])).rows[0];
+  if (!t || t.published) throw new Error('A aula está publicada. Despublique antes.');
+  const queued = (await pool.query('DELETE FROM auto_queue WHERE topic_id = $1 RETURNING excerpt', [topicId])).rows[0];
+  const saved = (await pool.query("SELECT data FROM lesson_sources WHERE topic_id = $1 AND title = 'Trecho do edital' LIMIT 1", [topicId])).rows[0];
+  const excerpt = queued?.excerpt ?? saved?.data?.toString() ?? t.title;
+
+  if (!(resume && t.written)) {
+  await step('Etapa 1 de 3: buscando fontes confiáveis');
+  const { own, general } = await sourceScope(topicId);
+  let sourceText = '';
+  if (!own && general) {
+    // a web só entra para o que as fontes da disciplina não cobrem
+    let plan = await makePlan(topicId, excerpt);
+    if (plan.missing.length && await addFound(topicId, `${t.discipline}: ${plan.missing.join('; ')}`).catch(() => 0)) plan = await makePlan(topicId, excerpt);
+    sourceText = planText(plan.sections, plan.missing);
+  } else if (!own && !(await addFound(topicId, `${t.discipline}: ${t.title}. ${excerpt}`))) throw new Error('Etapa 1: nenhuma fonte legível encontrada.');
+  if (!saved) await prompts.addSource(topicId, { title: 'Trecho do edital', mime: 'text/plain', data: Buffer.from(`Cubra todos estes itens do edital: ${excerpt}`) });
+
+  await step('Etapa 2 de 3: gerando a aula e as questões');
+  const made = await enqueue({ topicId, instructions, sourceText });
+  const id = made.id ?? (await pool.query('SELECT id FROM generation_jobs WHERE topic_id = $1 ORDER BY updated_at DESC LIMIT 1', [topicId])).rows[0]?.id;
+  const model = await currentModel();
+  const deadline = Date.now() + 20 * 60_000;
+  for (;;) {
+    const job = (await pool.query('SELECT status, last_error FROM generation_jobs WHERE id = $1', [id])).rows[0];
+    if (job?.status === 'done') break;
+    if (!job || job.status === 'failed') throw new Error(`Etapa 2: a geração falhou. ${job?.last_error ?? ''}`);
+    if (Date.now() > deadline) throw new Error('Etapa 2: demorou demais. O pedido continua em "Gerações por IA"; revise a aula quando terminar.');
+    await createWorker({ repo: { ...jobs, claim: () => jobs.claim(30, id) }, model, intervalMs: env.GEMINI_MIN_INTERVAL_MS, log: logger,
+      generate: createGemini({ apiKey: env.GEMINI_API_KEY, model, task: 'aula' }) })(Date.now() + 5 * 60_000);
+    await new Promise((r) => setTimeout(r, 10_000));
+  }
+
+  }
+
+  await step('Etapa 3 de 3: revisando a aula');
+  const last = await lastReview(topicId);
+  const { issues } = last.issues && !last.stale ? last : await reviewTopic(topicId).catch((err) => { throw new Error(`Etapa 3: a aula foi gerada, mas a revisão falhou (${err.message}). Peça a revisão na aula.`); });
+  return issues.length ? { level: 'warn', message: `Aula pronta com ${issues.length} apontamento(s) da revisão. Confira e publique.` } : { message: 'Aula pronta, sem inconsistências. Falta só publicar.' };
+}
+
 async function prepare(item, enqueue) {
   const t = (await pool.query('SELECT title, discipline FROM topics WHERE id = $1', [item.topic_id])).rows[0];
   const have = await prompts.sources(item.topic_id);
   const { own, general } = await sourceScope(item.topic_id);
   // a busca na internet só entra quando não há fonte nenhuma
   if (!own && !general) {
-    let added = 0;
-    for (const found of await searchSources(`${t.discipline}: ${item.excerpt}`)) {
-      if (added === 3) break;
-      const content = await readLink(found.url).catch(() => null);
-      if (!content || (content.mime === 'application/pdf' && content.data.length > 4e6)) continue;
-      await prompts.addSource(item.topic_id, { title: found.domain, url: found.url, ...content });
-      added += 1;
-    }
-    if (!added) throw new Error('nenhuma fonte legível encontrada');
+    if (!(await addFound(item.topic_id, `${t.discipline}: ${item.excerpt}`))) throw new Error('nenhuma fonte legível encontrada');
   }
   if (!have.some((s) => s.title === 'Trecho do edital')) {
     await prompts.addSource(item.topic_id, { title: 'Trecho do edital', mime: 'text/plain', data: Buffer.from(`Cubra todos estes itens do edital: ${item.excerpt}`) });

@@ -19,7 +19,7 @@ import { createGemini, retryBusy } from '../services/geminiClient.js';
 import { r2Origin, r2Url } from '../services/r2.js';
 import * as prompts from '../repositories/promptRepository.js';
 import * as settings from '../repositories/settingsRepository.js';
-import { splitSyllabus, searchSources } from '../services/autoLessons.js';
+import { splitSyllabus, searchSources, autoLesson } from '../services/autoLessons.js';
 import { pool } from '../db/pool.js';
 import { reviewTopic as peerReview, lastReview } from '../services/peerReview.js';
 import { report } from '../repositories/metricsRepository.js';
@@ -117,6 +117,60 @@ admin.post('/auto', async (req, res) => {
 admin.get('/auto', async (_req, res) => res.json({ items: (await pool.query('SELECT t.id, t.title, q.attempts, q.last_error, q.held, q.plan FROM auto_queue q JOIN topics t ON t.id = q.topic_id ORDER BY q.created_at, q.topic_id')).rows }));
 admin.get('/topics/:id/review', validate(s.byId), async (req, res) => res.json(await lastReview(req.valid.params.id)));
 admin.get('/ai-tasks', async (_req, res) => res.set('Cache-Control', 'no-store').json(await queue.list()));
+admin.delete('/ai-tasks', async (_req, res) => { await queue.dismiss(); res.json({ ok: true }); });
+admin.delete('/ai-tasks/:id', validate(s.byId), async (req, res) => { await queue.dismiss(req.valid.params.id); res.json({ ok: true }); });
+admin.post('/topics/:id/auto', validate(s.byId), async (req, res) => {
+  if (!env.GEMINI_API_KEY) return res.status(400).json({ error: 'gemini_missing' });
+  const { id } = req.valid.params;
+  const instructions = String(req.body?.instructions ?? '').slice(0, 20_000) || undefined;
+  await repo.audit(req.userId, `POST ${req.path}`);
+  return res.status(202).json(await queue.submit({ kind: 'auto', label: 'Aula automática', topicId: id },
+    (step) => autoLesson({ topicId: id, instructions, enqueue: enqueueTopic, step })));
+});
+queue.resumable('auto', (topicId, step) => autoLesson({ topicId, enqueue: enqueueTopic, step, resume: true }));
+const slugOf = (text) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 90) || 'aula';
+// edital -> aulas -> fontes, texto e revisão de cada uma, parando nos rascunhos
+admin.post('/auto-batch', async (req, res) => {
+  if (!env.GEMINI_API_KEY) return res.status(400).json({ error: 'gemini_missing' });
+  const examId = Number(req.body?.examId);
+  const roleId = Number(req.body?.roleId) || null;
+  const discipline = String(req.body?.discipline ?? '').trim().slice(0, 120);
+  const text = String(req.body?.text ?? '').trim().slice(0, 30_000);
+  if (!Number.isInteger(examId) || examId < 1 || !discipline || !text) throw new HttpError(400, 'validation_error');
+  await repo.audit(req.userId, 'POST /auto-batch');
+  return res.status(202).json(await queue.submit({ kind: 'lote', label: `Lote de ${discipline}`, key: `lote:${examId}:${roleId}:${discipline}` }, async (step) => {
+    await step('Separando o edital em aulas');
+    let queued = 0;
+    for (const lesson of await splitSyllabus(discipline, text)) {
+      const found = (await pool.query(`SELECT id::int, published OR coalesce(content_md, '') <> '' AS ready FROM topics WHERE exam_id = $1 AND role_id IS NOT DISTINCT FROM $2 AND discipline = $3 AND title = $4`, [examId, roleId, discipline, lesson.title])).rows[0];
+      if (found?.ready) continue;
+      let id = found?.id;
+      if (!id) {
+        const used = new Set((await pool.query('SELECT slug FROM topics WHERE exam_id = $1', [examId])).rows.map((r) => r.slug));
+        let slug = slugOf(lesson.title);
+        for (let n = 2; used.has(slug); n += 1) slug = `${slugOf(lesson.title)}-${n}`;
+        id = Number((await repo.saveTopic({ examId, roleId, discipline, slug, title: lesson.title, is_free_sample: false })).id);
+      }
+      if (!(await prompts.sources(id)).some((x) => x.title === 'Trecho do edital')) await prompts.addSource(id, { title: 'Trecho do edital', mime: 'text/plain', data: Buffer.from(`Cubra todos estes itens do edital: ${lesson.excerpt}`) });
+      await queue.submit({ kind: 'auto', label: 'Aula automática', topicId: id }, (s2) => autoLesson({ topicId: id, enqueue: enqueueTopic, step: s2 }));
+      queued += 1;
+    }
+    return { message: queued ? `${queued} aula(s) na fila. Aprove quando ficarem prontas.` : 'Nenhuma aula nova: todas já têm conteúdo.' };
+  }));
+});
+admin.get('/drafts', async (_req, res) => res.json({ drafts: (await pool.query(`SELECT t.id::int, t.title, t.discipline, t.exam_id::int, CASE WHEN r.content_hash = md5(t.content_md) THEN jsonb_array_length(r.issues) END AS issues
+  FROM topics t LEFT JOIN topic_reviews r ON r.topic_id = t.id WHERE NOT t.published AND coalesce(t.content_md, '') <> '' ORDER BY t.discipline, t.position, t.id`)).rows }));
+// mesmas exigências da publicação uma a uma
+admin.post('/drafts/publish', async (req, res) => {
+  const failed = [];
+  for (const id of (Array.isArray(req.body?.ids) ? req.body.ids : []).map(Number).filter(Number.isInteger).slice(0, 200)) {
+    const t = await repo.topic(id);
+    const ok = t && await repo.reviewTopic(id, { id, content_md: t.content_md, source_note: t.source_note || 'Fontes da aula', published: true, is_free_sample: t.is_free_sample }).catch(() => null);
+    if (!ok) failed.push(t?.title ?? String(id));
+  }
+  await repo.audit(req.userId, 'POST /drafts/publish');
+  res.json({ failed });
+});
 const SEVERITY = ['alta', 'média', 'baixa'];
 admin.post('/topics/:id/review', validate(s.byId), async (req, res) => {
   const { id } = req.valid.params;

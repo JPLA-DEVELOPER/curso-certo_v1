@@ -17,7 +17,7 @@ agent.use((req, res, next) => {
 agent.post('/ping', async (_req, res) => { await touch(); res.json({ ok: true }); });
 agent.post('/next', async (_req, res) => {
   await touch();
-  const [job] = await query(`UPDATE local_ai_jobs SET status = 'running' WHERE id = (SELECT id FROM local_ai_jobs WHERE status = 'pending' ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING id, task, prompt`);
+  const [job] = await query(`UPDATE local_ai_jobs SET status = 'running' WHERE id = (SELECT id FROM local_ai_jobs WHERE status = 'pending' ORDER BY id FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING id, task, prompt, encode(file, 'base64') AS file`);
   res.json(job ?? {});
 });
 agent.post('/:id/result', async (req, res) => {
