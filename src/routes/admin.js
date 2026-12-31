@@ -13,13 +13,13 @@ import { randomUUID } from 'node:crypto';
 import * as landings from '../repositories/landingRepository.js';
 import { landingContent, LANDING_RULES, LANDING_FORMAT } from '../services/landingService.js';
 import * as pages from '../repositories/pageRepository.js';
-import { pageContent, PAGE_PROMPT } from '../services/examPageService.js';
+import { pageContent, PAGE_PROMPT, PAGE_RULES } from '../services/examPageService.js';
 import * as files from '../repositories/fileRepository.js';
 import { createGemini, retryBusy } from '../services/geminiClient.js';
 import { r2Origin, r2Url } from '../services/r2.js';
 import * as prompts from '../repositories/promptRepository.js';
 import * as settings from '../repositories/settingsRepository.js';
-import { splitSyllabus, searchSources, autoLesson, wakeAuto } from '../services/autoLessons.js';
+import { splitSyllabus, searchSources, autoLesson, wakeAuto, autoPaused, controlAuto, dropJob } from '../services/autoLessons.js';
 import { pool } from '../db/pool.js';
 import { reviewTopic as peerReview, lastReview } from '../services/peerReview.js';
 import { report } from '../repositories/metricsRepository.js';
@@ -57,6 +57,7 @@ const route = (fn) => async (req, res) => {
 };
 
 import * as queue from '../services/taskQueue.js';
+import { checkpoint } from '../services/taskContext.js';
 import * as local from '../services/localAi.js';
 import { adminRefunds } from './refunds.js';
 
@@ -118,7 +119,21 @@ admin.post('/auto', async (req, res) => {
 });
 admin.get('/auto', async (_req, res) => res.json({ items: (await pool.query('SELECT t.id, t.title, q.attempts, q.last_error, q.held, q.plan FROM auto_queue q JOIN topics t ON t.id = q.topic_id ORDER BY q.created_at, q.topic_id')).rows }));
 admin.get('/topics/:id/review', validate(s.byId), async (req, res) => res.json(await lastReview(req.valid.params.id)));
-admin.get('/ai-tasks', async (_req, res) => res.set('Cache-Control', 'no-store').json(await queue.list()));
+const ACTIONS = ['pause', 'resume', 'cancel'];
+const action = (req) => { if (!ACTIONS.includes(req.body?.action)) throw new HttpError(400, 'validation_error'); return req.body.action; };
+admin.post('/ai-tasks/control', async (req, res) => { await queue.control(action(req)); res.json({ ok: true }); });
+admin.post('/ai-tasks/:id/control', validate(s.byId), async (req, res) => { await queue.control(action(req), req.valid.params.id); res.json({ ok: true }); });
+admin.post('/ai-auto/control', async (req, res) => { await controlAuto(action(req)); res.json({ ok: true }); });
+admin.get('/exams/:id/prompt', validate(s.byId), route(async ({ params }) => { const saved = (await pool.query('SELECT instructions FROM exam_prompts WHERE exam_id = $1', [params.id])).rows[0]?.instructions; return { instructions: saved ?? PAGE_RULES, custom: saved !== undefined }; }));
+admin.put('/exams/:id/prompt', validate(s.byId), async (req, res) => {
+  const text = String(req.body?.instructions ?? '').trim();
+  if (!text || text.length > 10000) throw new HttpError(400, 'validation_error');
+  const out = await pool.query('INSERT INTO exam_prompts (exam_id, instructions) SELECT id, $2 FROM exams WHERE id = $1 ON CONFLICT (exam_id) DO UPDATE SET instructions = $2', [req.valid.params.id, text]);
+  found(out.rowCount);
+  res.json({ ok: true });
+});
+admin.delete('/exams/:id/prompt', validate(s.byId), route(async ({ params }) => { await pool.query('DELETE FROM exam_prompts WHERE exam_id = $1', [params.id]); return { ok: true }; }));
+admin.get('/ai-tasks', async (_req, res) => res.set('Cache-Control', 'no-store').json({ ...(await queue.list()), autoPaused: await autoPaused() }));
 admin.delete('/ai-tasks', async (_req, res) => { await queue.dismiss(); res.json({ ok: true }); });
 admin.delete('/ai-tasks/:id', validate(s.byId), async (req, res) => { await queue.dismiss(req.valid.params.id); res.json({ ok: true }); });
 admin.post('/topics/:id/auto', validate(s.byId), async (req, res) => {
@@ -276,8 +291,10 @@ admin.post('/jobs/:id/run', validate(s.byId), async (req, res) => {
     await repo.retryJob(id); // quem falhou volta para a fila antes de rodar
     const model = await settings.currentModel();
     const run = createWorker({ repo: { ...jobs, claim: () => jobs.claim(30, id) }, model, intervalMs: env.GEMINI_MIN_INTERVAL_MS,
-      log: req.log, generate: createGemini({ apiKey: env.GEMINI_API_KEY, model, task: 'aula' }) });
-    const [message, level] = GENERATED[await run(Date.now() + 5 * 60_000)] ?? ['Concluído.', 'ok'];
+      log: req.log, layout: true, generate: createGemini({ apiKey: env.GEMINI_API_KEY, model, task: 'aula' }) });
+    const outcome = await run(Date.now() + 5 * 60_000);
+    await checkpoint().catch(async (err) => { await dropJob(id); throw err; });
+    const [message, level] = GENERATED[outcome] ?? ['Concluído.', 'ok'];
     return { message, level };
   }));
 });
@@ -346,7 +363,7 @@ admin.post('/exams/:id/page/generate', validate(s.byId), async (req, res) => {
   if (!file) return res.status(400).json({ error: 'no_notice' });
   return res.status(202).json(await queue.submit({ kind: 'pagina', label: 'Página do concurso', key: `pagina:${id}` }, async () => {
     const generate = retryBusy(createGemini({ apiKey: env.GEMINI_API_KEY, model: await settings.currentModel(), task: 'pagina' }));
-    const out = await generate({ check: (v) => { pageContent.parse(v); }, system: PAGE_PROMPT, prompt: `Cargos: ${JSON.stringify(await pages.roles(id))}`,
+    const out = await generate({ check: (v) => { pageContent.parse(v); }, system: `${PAGE_PROMPT}\n\nInstruções do administrador sobre o conteúdo e o tom (não mudam o formato JSON):\n${(await pool.query('SELECT instructions FROM exam_prompts WHERE exam_id = $1', [id])).rows[0]?.instructions ?? PAGE_RULES}`, prompt: `Cargos: ${JSON.stringify(await pages.roles(id))}`,
       files: [{ inlineData: { mimeType: 'application/pdf', data: file.data.toString('base64') } }] });
     await pages.save(id, pageContent.parse(JSON.parse(out)), false); // nasce como rascunho
     return { message: 'Rascunho da página criado. Revise antes de publicar.' };

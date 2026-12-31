@@ -1,3 +1,4 @@
+import { checkpoint } from './taskContext.js';
 import { aiFetch } from './aiRouter.js';
 import { askLocal, routeFor } from './localAi.js';
 import { env } from '../config/env.js';
@@ -98,13 +99,17 @@ export async function autoLesson({ topicId, instructions, enqueue, step, resume 
   const id = made.id ?? (await pool.query('SELECT id FROM generation_jobs WHERE topic_id = $1 ORDER BY updated_at DESC LIMIT 1', [topicId])).rows[0]?.id;
   const model = await currentModel();
   const deadline = Date.now() + 20 * 60_000;
+  // cancelada: o pedido também sai da fila automática
+  const stop = () => checkpoint().catch(async (err) => { await dropJob(id); throw err; });
   for (;;) {
+    await stop();
     const job = (await pool.query('SELECT status, last_error FROM generation_jobs WHERE id = $1', [id])).rows[0];
     if (job?.status === 'done') break;
     if (!job || job.status === 'failed') throw new Error(`Etapa 2: a geração falhou. ${job?.last_error ?? ''}`);
     if (Date.now() > deadline) throw new Error('Etapa 2: demorou demais. O pedido continua em "Gerações por IA"; revise a aula quando terminar.');
-    await createWorker({ repo: { ...jobs, claim: () => jobs.claim(30, id) }, model, intervalMs: env.GEMINI_MIN_INTERVAL_MS, log: logger,
+    await createWorker({ repo: { ...jobs, claim: () => jobs.claim(30, id) }, model, intervalMs: env.GEMINI_MIN_INTERVAL_MS, log: logger, layout: true,
       generate: createGemini({ apiKey: env.GEMINI_API_KEY, model, task: 'aula' }) })(Date.now() + 5 * 60_000);
+    await stop();
     await new Promise((r) => setTimeout(r, 10_000));
   }
 
@@ -160,13 +165,22 @@ async function step(enqueue) {
   }
   if (await reviewNext()) return true;
   const model = await currentModel();
-  await createWorker({ repo: jobs, model, intervalMs: env.GEMINI_MIN_INTERVAL_MS, log: logger,
+  await createWorker({ repo: jobs, model, intervalMs: env.GEMINI_MIN_INTERVAL_MS, log: logger, layout: true,
     generate: createGemini({ apiKey: env.GEMINI_API_KEY, model, task: 'aula' }) })(Date.now() + 60_000);
 }
 
 // sem trabalho, a fila dorme e não consulta o banco (que assim pode suspender)
 const IDLE_MS = 6 * 3600_000;
 let sleepUntil = 0;
+export const autoPaused = async () => (await pool.query("SELECT value FROM app_settings WHERE key = 'auto_paused'")).rows[0]?.value === '1';
+export async function controlAuto(action) {
+  if (action === 'cancel') {
+    await pool.query('DELETE FROM auto_queue');
+    await pool.query("UPDATE generation_jobs SET status = 'failed', last_error = 'cancelado pelo administrador' WHERE status IN ('pending','retry')");
+  } else await pool.query("INSERT INTO app_settings (key, value) VALUES ('auto_paused', $1) ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = now()", [action === 'pause' ? '1' : '0']);
+  sleepUntil = 0;
+}
+export const dropJob = (id) => pool.query("UPDATE generation_jobs SET status = 'failed', last_error = 'cancelado pelo administrador' WHERE id = $1 AND status <> 'done'", [id]);
 export const wakeAuto = () => { sleepUntil = 0; };
 async function nextDue() {
   const { rows } = await pool.query(`SELECT LEAST(
@@ -183,6 +197,7 @@ export function startAuto(enqueue) {
     busy = true;
     try {
       sleepUntil = Infinity; // um pedido feito durante a rodada volta a zerar
+      if (await autoPaused()) { sleepUntil = Date.now() + IDLE_MS; return; }
       const worked = await step(enqueue);
       const due = worked ? 0 : await nextDue();
       if (sleepUntil === Infinity) sleepUntil = Math.min(due, Date.now() + IDLE_MS);

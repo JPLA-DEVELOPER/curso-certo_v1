@@ -2,10 +2,11 @@ import { createHash } from 'node:crypto';
 import { contentSchema, partSchema } from '../schemas/contentSchema.js';
 import { backoffMs } from '../workers/backoff.js';
 import { available, routeFor } from './localAi.js';
+import { LAYOUT, requireLayout } from './layout.js';
 import { localLesson } from './localLesson.js';
 // from '../workers/backoff.js';
 
-export const PROMPT_VERSION = 'v5';
+export const PROMPT_VERSION = 'v6';
 // parte editável no painel
 export const DEFAULT_PROMPT = `Escreva uma aula clara e didática para concurso municipal, em linguagem simples.
 Estrutura: introdução curta, subtítulos (##), explicação com exemplos, uma tabela ou lista quando ajudar, caixas de destaque e um resumo final.
@@ -26,14 +27,14 @@ export function msUntilPacificMidnight(now = new Date()) {
   return (86_400 - (h * 3600 + m * 60 + s) + 300) * 1000;
 }
 const CITE = `As fontes estão divididas em trechos identificados como [c12]. No fim de cada parágrafo, item de lista ou caixa de "summary_md" com informação factual, cite os trechos que a sustentam no formato [[c12]] ou [[c12, c15]]. Use só IDs que aparecem nas fontes. Não cite IDs nas questões.`;
-const DIDACTIC = `Para hierarquias ou mapas de um tema, use no máximo um bloco \`\`\`mermaid com "flowchart TD", textos curtos entre aspas e sem citações dentro dele.\nDesign instrucional: abra a aula com "## Ao final desta aula você será capaz de" e uma lista com um objetivo curto (até 80 caracteres) por seção, iniciado por um verbo da Taxonomia de Bloom (identificar, explicar, aplicar, comparar, analisar). Ordene as seções do pré-requisito para o mais complexo, explique cada termo antes de usá-lo e trate poucas ideias novas por vez. As questões devem avaliar esses objetivos, variando entre lembrar, compreender, aplicar e analisar.`;
+const DIDACTIC = `Para hierarquias ou mapas de um tema, use no máximo um bloco \`\`\`mermaid com "flowchart TD", textos curtos entre aspas e sem citações dentro dele.\nDesign instrucional: abra a aula com o bloco "> [!objetivos]" e uma lista com um objetivo curto (até 80 caracteres) por seção, iniciado por um verbo da Taxonomia de Bloom (identificar, explicar, aplicar, comparar, analisar). Ordene as seções do pré-requisito para o mais complexo, explique cada termo antes de usá-lo e trate poucas ideias novas por vez. As questões devem avaliar esses objetivos, variando entre lembrar, compreender, aplicar e analisar.`;
 const json = (raw) => JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g, ''));
 export const partKey = (key) => createHash('sha256').update(`${key}:p1`).digest('hex');
 const DEPTH = `Quando houver um processo em etapas, desenhe-o como caixa "> [!fluxo]" seguida de uma lista numerada ("> 1. etapa curta").
 Antes de escrever, planeje uma seção "## " para cada assunto do trecho do edital, sem omitir nenhum. Aprofunde cada seção: conceito, regra, exemplo aplicado ao cargo e erros comuns, sem repetir nem encher linguiça.
 Se o plano tiver mais de 3 seções, escreva nesta resposta apenas a primeira metade delas e responda somente com {"summary_md":"primeira metade","pending_sections":["títulos que faltam"]}. Caso contrário, responda com a aula completa no formato acima.`;
 
-export function createWorker({ repo, generate, model, intervalMs, log, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now }) {
+export function createWorker({ repo, generate, model, intervalMs, log, layout = false, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now }) {
   return async function runOne(deadline) {
     const job = await repo.claim();
     if (!job) return 'empty';
@@ -58,7 +59,7 @@ export function createWorker({ repo, generate, model, intervalMs, log, sleep = (
         const texts = sources.filter((x) => x.mime === 'text/plain').map((x) => `[${x.title}]\n${x.data}`);
         const files = sources.filter((x) => x.mime === 'application/pdf').map((x) => ({ inlineData: { mimeType: x.mime, data: x.data.toString('base64') } }));
         const prompt = buildPrompt(context, [job.source_text, ...texts].filter(Boolean).join('\n\n'));
-        const system = `${job.instructions || DEFAULT_PROMPT}\n\n${FORMAT}\n${DIDACTIC}${/\[c\d+\]/.test(prompt) ? `\n${CITE}` : ''}`;
+        const system = `${job.instructions || DEFAULT_PROMPT}\n\n${FORMAT}\n${DIDACTIC}\n${LAYOUT}${/\[c\d+\]/.test(prompt) ? `\n${CITE}` : ''}`;
         // chat no PC: a aula sai em partes; PDF sem texto continua no caminho da API
         if (!part && !files.length && (await routeFor('aula')).local && await available()) {
           content = await localLesson({
@@ -80,6 +81,7 @@ export function createWorker({ repo, generate, model, intervalMs, log, sleep = (
           const rest = json(await generate({ system, files, prompt: `${prompt}\n\nJÁ ESCRITO (não repita):\n${part.summary_md}\n\nEscreva em "summary_md" somente estas seções, com a mesma profundidade: ${part.pending_sections.join('; ')}. Crie as questões sobre a aula inteira.` }));
           content = contentSchema.parse({ ...rest, summary_md: `${part.summary_md}\n\n${rest.summary_md}` });
         }
+        if (layout) requireLayout(content.summary_md);
         await repo.cache(job.cache_key, content, model);
       }
       const result = await repo.save(job, content);

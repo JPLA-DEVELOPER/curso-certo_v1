@@ -1,4 +1,5 @@
 // Aula em partes, para a janela pequena do chat: seções, conferência do edital e questões em pedidos separados.
+import { LAYOUT } from './layout.js';
 import { contentSchema } from '../schemas/contentSchema.js';
 
 const BUDGET = 24_000;
@@ -28,7 +29,7 @@ export async function localLesson({ ask, header, plan, source, excerpt, rules })
     const out = await call('aula', `${header}\nItens do edital: ${excerpt}\nListe de 2 a 8 seções em ordem didática, sem omitir item. JSON: {"secoes":[{"title":"","objective":"verbo de Bloom + conteúdo"}]}`, list('secoes'));
     sections = out.secoes.map((s) => [String(s.title), String(s.objective ?? '')]);
   }
-  const write = async ([title, objective]) => (await call('aula', `${base}\nEscreva SOMENTE a seção "## ${title}" (${objective}): conceito, regra, exemplo e erros comuns. No fim de cada parágrafo factual cite os trechos usados, como [[c12]].\nJSON: {"summary_md":"## ${title}\\n..."}\n\nFONTES:\n${pick(source, `${title} ${objective}`)}`, md)).summary_md;
+  const write = async ([title, objective]) => (await call('aula', `${base}\nEscreva SOMENTE a seção "## ${title}" (${objective}): conceito, regra, exemplo e erros comuns, seguindo a sequência e os blocos do layout abaixo, sem linhas "# " de etapa.\n${LAYOUT}\n No fim de cada parágrafo factual cite os trechos usados, como [[c12]].\nJSON: {"summary_md":"## ${title}\\n..."}\n\nFONTES:\n${pick(source, `${title} ${objective}`)}`, md)).summary_md;
   const parts = [];
   for (const section of sections.slice(0, 12)) parts.push(await write(section));
   // confere o edital e gera de novo só o que faltar
@@ -36,9 +37,13 @@ export async function localLesson({ ask, header, plan, source, excerpt, rules })
     const { missing } = await call('aula', `Itens do edital: ${excerpt}\n\nQuais itens a aula abaixo NÃO ensina? JSON: {"missing":[]}\n\nAULA:\n${parts.join('\n\n')}`, list('missing'));
     for (const item of missing.slice(0, 4)) parts.push(await write([String(item), 'explicar este item do edital']));
   }
-  const lesson = parts.join('\n\n');
-  const goals = sections.filter(([, o]) => o).map(([, o]) => `- ${o}`).join('\n');
-  const summary = `${goals ? `## Ao final desta aula você será capaz de\n\n${goals}\n\n` : ''}${lesson}`;
+  const body = parts.join('\n\n');
+  const goals = sections.filter(([, o]) => o).map(([, o]) => `> - ${o}`).join('\n');
+  // abertura, mapa, decisão, treino e fechamento em um pedido à parte
+  const frame = await call('aula', `${base}\n${LAYOUT}\nA etapa Entenda já está escrita. Escreva as outras, cada campo sem a linha "# ". JSON: {"mapa":"","decida":"","treine":"","resumo":""}\n\nAULA:\n${body}`,
+    (v) => need(['mapa', 'decida', 'treine', 'resumo'].every((k) => typeof v[k] === 'string' && v[k]), 'etapas'));
+  const lesson = `# Mapa\n\n${frame.mapa}\n\n# Entenda\n\n${body}\n\n# Decida\n\n${frame.decida}\n\n# Treine\n\n${frame.treine}\n\n# Resumo\n\n${frame.resumo}`;
+  const summary = `${goals ? `> [!objetivos]\n${goals}\n\n` : ''}${lesson}`;
   const out = await call('questoes', `${header}\nCrie 10 questões sobre a aula, misturando certo/errado e múltipla escolha (A a D), com comentário que explique o gabarito. Não cite IDs.\nJSON: {"questions":[{"kind":"certo_errado","statement":"","options":null,"answer":"C","comment":""},{"kind":"multipla_escolha","statement":"","options":[{"key":"A","text":""}],"answer":"A","comment":""}],"source_note":"fontes usadas e o que não cobrem (até 500 caracteres)"}\n\nAULA:\n${lesson}\n\nFONTES:\n${pick(source, lesson.slice(0, 3000), 12_000)}`, quiz);
   return contentSchema.parse({ summary_md: summary, questions: out.questions, source_note: String(out.source_note ?? '').slice(0, 500) || 'Fontes do material da aula.' });
 }

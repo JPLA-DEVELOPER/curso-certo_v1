@@ -1,4 +1,5 @@
 // Toda chamada ao Gemini passa por aqui: modelo em espera não recebe requisição.
+import { checkpoint } from './taskContext.js';
 import { askLocal, routeFor } from './localAi.js';
 
 const LITE = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
@@ -42,7 +43,13 @@ async function waitFor(res) {
   return [Date.now() + seconds * 1000, 'limite por minuto'];
 }
 
-export async function aiFetch(url, { task, check, ...options }) {
+export async function aiFetch(url, options) {
+  await checkpoint();
+  const res = await send(url, options);
+  await checkpoint(); // cancelada durante a chamada: o resultado não é gravado
+  return res;
+}
+async function send(url, { task, check, ...options }) {
   let wanted = decodeURIComponent(url.match(/models\/([^:]+):/)[1]);
   if (task) {
     const route = await routeFor(task);

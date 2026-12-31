@@ -1,4 +1,5 @@
 // Fila das tarefas de IA pedidas no painel: a resposta volta na hora e o trabalho segue no servidor.
+import { checkpoint, context, controls, Canceled } from './taskContext.js';
 import { pool } from '../db/pool.js';
 import { logger } from '../config/logger.js';
 
@@ -9,8 +10,9 @@ const handlers = {}; // tarefas que recomeçam sozinhas depois de um reinício
 export const resumable = (kind, fn) => { handlers[kind] = fn; };
 let boot;
 async function recover() {
-  await pool.query(`UPDATE ai_tasks SET status = 'error', level = 'error', message = 'Interrompida: o servidor reiniciou. Peça de novo.', finished_at = now() WHERE status IN ('queued','running') AND NOT (kind = ANY($1))`, [Object.keys(handlers)]);
-  const { rows } = await pool.query(`UPDATE ai_tasks SET status = 'queued' WHERE status IN ('queued','running') AND topic_id IS NOT NULL RETURNING id::int, kind, topic_id::int AS topic`);
+  await pool.query(`UPDATE ai_tasks SET status = 'error', level = 'error', message = 'Interrompida: o servidor reiniciou. Peça de novo.', finished_at = now() WHERE status IN ('queued','running','paused') AND NOT (kind = ANY($1))`, [Object.keys(handlers)]);
+  (await pool.query("SELECT id::int FROM ai_tasks WHERE status = 'paused'")).rows.forEach((r) => controls.set(r.id, 'pause'));
+  const { rows } = await pool.query(`UPDATE ai_tasks SET status = CASE WHEN status = 'paused' THEN status ELSE 'queued' END WHERE status IN ('queued','running','paused') AND topic_id IS NOT NULL RETURNING id::int, kind, topic_id::int AS topic`);
   for (const r of rows.sort((a, b) => a.id - b.id)) {
     const key = `${r.kind}:${r.topic}`;
     pending.set(key, Promise.resolve(r.id));
@@ -24,10 +26,11 @@ const finish = (id, status, level, message, result) => pool.query('UPDATE ai_tas
 
 async function execute({ id, fn }) {
   try {
-    await pool.query("UPDATE ai_tasks SET status = 'running' WHERE id = $1", [id]);
-    const { message = 'Concluído.', level = 'ok', result } = (await fn((m) => pool.query('UPDATE ai_tasks SET message = $2 WHERE id = $1', [id, m]))) ?? {};
+    await pool.query("UPDATE ai_tasks SET status = 'running', started_at = now() WHERE id = $1", [id]);
+    const { message = 'Concluído.', level = 'ok', result } = (await context.run(id, () => fn(async (m) => { await checkpoint(); await pool.query('UPDATE ai_tasks SET message = $2 WHERE id = $1', [id, m]); }))) ?? {};
     await finish(id, 'done', level, message, result);
   } catch (err) {
+    if (err instanceof Canceled || controls.get(id) === 'cancel') return finish(id, 'canceled', 'warn', 'Cancelada.').catch(() => {});
     logger.error({ err, taskId: id }, 'tarefa de IA falhou');
     const code = err.code && /^[a-z_]+$/.test(err.code) ? err.code : [429, 503].includes(err.status) ? 'ai_busy' : String(err.message);
     await finish(id, 'error', 'error', code).catch(() => {});
@@ -36,7 +39,7 @@ async function execute({ id, fn }) {
 let autos = 0; // uma aula automática por vez, para sobrar lugar aos outros pedidos
 function pump() {
   while (running < PARALLEL) {
-    const i = waiting.findIndex((t) => t.kind !== 'auto' || !autos);
+    const i = waiting.findIndex((t) => !controls.has(t.id) && (t.kind !== 'auto' || !autos));
     if (i < 0) return;
     const [task] = waiting.splice(i, 1);
     const auto = task.kind === 'auto';
@@ -69,10 +72,27 @@ export async function tracked(kind, label, fn) {
 }
 export async function list() {
   await resume();
-  const tasks = (await pool.query('SELECT id::int, kind, label, topic_id::int, status, level, message, created_at, finished_at FROM ai_tasks WHERE NOT dismissed ORDER BY id DESC LIMIT 100')).rows;
+  const tasks = (await pool.query('SELECT id::int, kind, label, topic_id::int, status, level, message, created_at, started_at, finished_at FROM ai_tasks WHERE NOT dismissed ORDER BY id DESC LIMIT 100')).rows;
   const auto = (await pool.query(`SELECT (SELECT count(*)::int FROM generation_jobs WHERE status IN ('pending','running','retry')) AS lessons, (SELECT count(*)::int FROM auto_queue WHERE NOT held AND attempts < 4) AS preparing`)).rows[0];
   return { tasks, auto };
 }
 // sem id, fecha todas as terminadas
-export const dismiss = (id = null) => pool.query("UPDATE ai_tasks SET dismissed = true WHERE status IN ('done','error') AND ($1::bigint IS NULL OR id = $1)", [id]);
+export const dismiss = (id = null) => pool.query("UPDATE ai_tasks SET dismissed = true WHERE status IN ('done','error','canceled') AND ($1::bigint IS NULL OR id = $1)", [id]);
+// pausa e cancelamento valem entre uma chamada de IA e outra; sem id, vale para todas
+export async function control(action, id = null) {
+  await resume();
+  const { rows } = await pool.query(`SELECT id::int, started_at FROM ai_tasks WHERE status IN ('queued','running','paused') AND ($1::bigint IS NULL OR id = $1)`, [id]);
+  for (const t of rows) {
+    const at = waiting.findIndex((w) => w.id === t.id);
+    if (action === 'resume') controls.delete(t.id); else controls.set(t.id, action);
+    if (action === 'cancel' && at >= 0) {
+      const [w] = waiting.splice(at, 1);
+      w.fn = null;
+      for (const [key, value] of pending) if ((await value) === t.id) pending.delete(key);
+    }
+    if (action === 'cancel') await finish(t.id, 'canceled', 'warn', 'Cancelada.');
+    else await pool.query('UPDATE ai_tasks SET status = $2 WHERE id = $1', [t.id, action === 'pause' ? 'paused' : t.started_at && at < 0 ? 'running' : 'queued']);
+  }
+  pump();
+}
 export const lastResult = async (kind, topicId) => (await pool.query("SELECT result FROM ai_tasks WHERE kind = $1 AND topic_id = $2 AND status = 'done' ORDER BY id DESC LIMIT 1", [kind, topicId])).rows[0]?.result ?? null;
