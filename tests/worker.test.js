@@ -69,3 +69,25 @@ test('aula longa usa duas chamadas e junta o texto', async () => {
   assert.equal(f.calls.api, 2);
   assert.ok(out.summary_md.startsWith('a') && out.summary_md.endsWith('b'));
 });
+
+test('layout quebrado é reparado uma vez antes de salvar', async () => {
+  const { goodLesson, goodQuestions } = await import('./lessonFixture.js');
+  let saved;
+  const replies = [
+    { summary_md: `# Mapa\n\n${'Texto curto sem o restante do layout obrigatório da aula gerada. '.repeat(5)}`, questions: goodQuestions.map(({ num, ...q }) => q), source_note: 'Fonte de teste.' },
+    { summary_md: goodLesson },
+  ];
+  const repo = {
+    claim: async () => ({ id: 1, topic_id: 1, attempts: 0, cache_key: 'layout-k', source_text: 'base' }),
+    cached: async () => null, cache: async () => {}, reserveSlot: async () => true,
+    context: async () => ({ exam: 'E', discipline: 'D', topic: 'T' }),
+    save: async (_job, content) => { saved = content; return 'done'; },
+    fail: async () => {}, holdSlots: async () => {}, release: async () => {},
+  };
+  const run = createWorker({
+    repo, log, model: 'm', intervalMs: 0, layout: true,
+    generate: async () => JSON.stringify(replies.shift()),
+  });
+  assert.equal(await run(Date.now() + 1000), 'done');
+  assert.equal(saved.summary_md, goodLesson);
+});

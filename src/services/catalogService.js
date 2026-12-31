@@ -18,7 +18,7 @@ export function createTopicReader(catalog = repo) {
     const t = await catalog.topicFor(userId, topicId);
     if (!t) throw new HttpError(404, 'not_found');
     if (!t.allowed) throw new HttpError(403, 'locked');
-    return { id: t.id, discipline: t.discipline, title: t.title, summary_md: t.content_md, flashcards_json: t.flashcards_json, references_json: t.references_json, is_free_sample: t.is_free_sample, role_id: t.role_id, questions: await catalog.questionsOf(t.id) };
+    return { id: t.id, exam_id: t.exam_id, discipline: t.discipline, title: t.title, summary_md: t.content_md, flashcards_json: t.flashcards_json, references_json: t.references_json, is_free_sample: t.is_free_sample, role_id: t.role_id, questions: await catalog.questionsOf(t.id) };
   };
 }
 export const topic = createTopicReader();

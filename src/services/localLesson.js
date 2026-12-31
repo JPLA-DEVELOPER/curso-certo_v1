@@ -40,7 +40,7 @@ export async function localLesson({ ask, header, plan, source, excerpt, rules })
   const body = parts.join('\n\n');
   const goals = sections.filter(([, o]) => o).map(([, o]) => `> - ${o}`).join('\n');
   // abertura, mapa, decisão, treino e fechamento em um pedido à parte
-  const frame = await call('aula', `${base}\n${LAYOUT}\nA etapa Entenda já está escrita. Escreva as outras, cada campo sem a linha "# ". JSON: {"mapa":"","decida":"","treine":"","resumo":""}\n\nAULA:\n${body}`,
+  const frame = await call('aula', `${base}\n${LAYOUT}\nA etapa Entenda já está escrita. Escreva as outras, cada campo sem a linha "# ", usando somente a aula e as fontes abaixo; cite trechos factuais como [[c12]] quando houver IDs. JSON: {"mapa":"","decida":"","treine":"","resumo":""}\n\nAULA:\n${body}\n\nFONTES:\n${pick(source, body.slice(0, 3000))}`,
     (v) => need(['mapa', 'decida', 'treine', 'resumo'].every((k) => typeof v[k] === 'string' && v[k]), 'etapas'));
   const lesson = `# Mapa\n\n${frame.mapa}\n\n# Entenda\n\n${body}\n\n# Decida\n\n${frame.decida}\n\n# Treine\n\n${frame.treine}\n\n# Resumo\n\n${frame.resumo}`;
   const summary = `${goals ? `> [!objetivos]\n${goals}\n\n` : ''}${lesson}`;
