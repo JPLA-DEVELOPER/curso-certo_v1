@@ -1,7 +1,7 @@
 // Página do concurso: cabeçalho, navegação por seções, cargos e edital verticalizado com marcação de estudo
 import { h } from '/md.js';
 import { toast, date } from '/ui.js';
-import { overview, roleData, roleSummary, compare, period } from '/page.js';
+import { roleData, period } from '/page.js';
 
 const money = (c) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const STEPS = ['Estudei', 'Revisei', 'Fiz questões'];
@@ -73,14 +73,25 @@ async function checklist(box, role, groups, api, signedIn) {
   totals();
 }
 
+// só o essencial: cargos do edital, inscrição, prova e etapas
+function mainInfo(c, all) {
+  const cols = [['title', 'Cargo'], ['vacancies', 'Vagas'], ['reserve', 'Cadastro reserva'], ['salary', 'Salário'], ['education', 'Escolaridade'], ['workload', 'Carga horária']]
+    .filter(([k]) => all.some((r) => String(r[k] ?? '').trim()));
+  const facts = [['Inscrições', c?.registration?.period], ['Site de inscrição', c?.registration?.site], ['Data da prova', c?.exam?.date], ['Etapas', c?.stages?.join(', ')], ['Taxa de inscrição', [...new Set((c?.roles ?? []).map((r) => r.fee).filter(Boolean))].join(' · ')]].filter(([, v]) => v);
+  return `${all.length ? `<section class="xsec" id="s-vagas" data-nav="Cargos e vagas"><h2>Cargos e vagas</h2>${c?.intro ? `<p class="xintro">${h(c.intro)}</p>` : ''}<div class="table card"><table><tr>${cols.map(([, l]) => `<th>${l}</th>`).join('')}</tr>${all.map((r) => `<tr>${cols.map(([k]) => `<td>${h(r[k] || '—')}</td>`).join('')}</tr>`).join('')}</table></div></section>` : ''}
+    ${facts.length ? `<section class="xsec" id="s-datas" data-nav="Inscrição e prova"><h2>Inscrição e prova</h2><dl class="xfacts">${facts.map(([l, v]) => `<div><dt>${l}</dt><dd>${h(v)}</dd></div>`).join('')}</dl></section>` : ''}`;
+}
+
 export function mountExam(main, { edital, roles, content, api, signedIn }) {
   // aparecem os cargos com curso pronto ou com informações do edital
   const shown = roles.filter((r) => r.disciplines.length || roleData(content, r.id));
   const when = edital.exam_date ? new Date(`${String(edital.exam_date).slice(0, 10)}T00:00:00Z`) : period(content?.exam?.date ?? '')?.start;
   const left = when ? Math.round((when - new Date(new Date().toLocaleDateString('en-CA', { timeZone: 'America/Fortaleza' }))) / 864e5) : null;
+  const all = content?.all_roles?.length ? content.all_roles : roles.map((r) => ({ title: r.title, ...roleData(content, r.id), education: '' }));
+  const total = all.length;
   const stats = [
     left === null ? null : left > 0 ? [left, left === 1 ? 'dia para a prova' : 'dias para a prova'] : left === 0 ? ['Hoje', 'é o dia da prova'] : [date(when.getTime() + 12 * 36e5), 'prova realizada'],
-    roles.length ? [roles.length, roles.length === 1 ? 'cargo' : 'cargos'] : null,
+    total ? [total, total === 1 ? 'cargo' : 'cargos'] : null,
     content?.stages?.length ? [content.stages.length, content.stages.length === 1 ? 'etapa' : 'etapas'] : null,
   ].filter(Boolean);
   main.innerHTML = `<div class="xpage"><a class="back" href="#/concursos">‹ Concursos</a>
@@ -92,10 +103,10 @@ export function mountExam(main, { edital, roles, content, api, signedIn }) {
         ${edital.notice_url?.startsWith('https://') ? `<a class="btn ghost" href="${h(edital.notice_url)}" rel="noopener" target="_blank">Edital oficial</a>` : ''}
         <button type="button" class="ghost" id="print">Imprimir</button></p></div></div>
     <nav class="xnav" aria-label="Seções do concurso"></nav>
-    ${overview(content)}
-    ${shown.length ? `<section class="xsec" id="s-cargos" data-nav="Cargos"><h2>Cargos</h2>${compare(content, shown)}
+    ${mainInfo(content, all)}
+    ${shown.length ? `<section class="xsec" id="s-cargos" data-nav="Cargos"><h2>Curso por cargo</h2>
         <p>Para qual cargo você vai concorrer?</p><div class="xroles" role="tablist">${shown.map((r) => `<button type="button" role="tab" data-role="${r.id}">${h(r.title)}</button>`).join('')}</div><div id="info"></div></section>
-      <section class="xsec" id="s-edital" data-nav="Edital verticalizado"><h2>Edital verticalizado</h2><p class="muted">Marque o que já estudou, revisou e treinou.</p><div id="checklist"></div></section>
+      <section class="xsec" id="s-edital" data-nav="Edital verticalizado"><details><summary><b>Edital verticalizado</b> · marque o que já estudou</summary><div id="checklist"></div></details></section>
       <section class="xsec" id="s-curso" data-nav="Curso"><h2>Curso</h2><div id="course"></div></section>`
     : '<p class="card">Os cursos deste concurso serão publicados em breve.</p>'}
     <p class="muted">Material de apoio. Confira sempre o edital oficial e suas retificações.</p></div>`;
@@ -106,7 +117,7 @@ export function mountExam(main, { edital, roles, content, api, signedIn }) {
     const r = shown.find((x) => String(x.id) === String(id));
     const info = roleData(content, r.id);
     main.querySelectorAll('.xroles button').forEach((b) => b.setAttribute('aria-selected', String(b.dataset.role === String(r.id))));
-    main.querySelector('#info').innerHTML = roleSummary(info) || '<p class="muted">As informações deste cargo ainda não foram publicadas.</p>';
+    main.querySelector('#info').innerHTML = '';
     const groups = syllabusOf(info, r);
     const box = main.querySelector('#checklist');
     box.replaceWith(Object.assign(document.createElement('div'), { id: 'checklist' }));

@@ -3,6 +3,7 @@ import { ic } from '/icons.js';
 import { mountSummary } from '/summary.js';
 import { mountExam } from '/exam.js';
 import { h, md } from '/md.js';
+import { mountLesson } from '/lesson.js';
 import { toast, track, busy, ask, tip, date } from '/ui.js';
 const main = document.querySelector('main');
 const MESSAGES = { ai_unavailable: 'A IA não conseguiu gerar o resumo agora. Tente de novo em instantes.', locked: 'Conteúdo exclusivo para quem adquiriu este cargo.', invalid_credentials: 'E-mail ou senha incorretos.', rate_limited: 'Muitas tentativas. Aguarde um pouco.', validation_error: 'Confira os dados preenchidos.', locked_course: 'Você não tem acesso a este curso.', answer_correctly_first: 'Acerte a questão antes de removê-la.', not_found: 'Não encontrado.', already_owned: 'Este e-mail já tem acesso a este cargo. Entre na sua conta.', refund_unavailable: 'Este pedido não pode mais ser reembolsado ou já foi solicitado.', checkout_in_progress: 'Pedido em andamento. Tente em instantes.', payments_unavailable: 'Pagamento indisponível no momento.', invalid_link: 'Link inválido ou vencido. Peça um novo.', recent_link_required: 'Para mudar a senha, saia e entre de novo por um link de e-mail.' };
@@ -340,7 +341,13 @@ const views = {
       status.disabled = false;
     };
     if (t.color) main.querySelector('.lesson').style.setProperty('--accent', t.color);
-    addTabs(main.querySelector('.lesson'));
+    const conclude = async () => {
+      if (!t.status) { toast('Entre na sua conta para concluir a aula.', 'error'); return ''; }
+      try { await api(`/my/topics/${Number(id)}/status`, 'PUT', { status: 'concluido' }); } catch (err) { toast(err.message, 'error'); return ''; }
+      if (status) status.value = 'concluido';
+      return 'Aula concluída ✓ As questões respondidas voltam em Revisões';
+    };
+    if (!mountLesson(main.querySelector('.lesson'), { questions: t.questions, card: (q) => questionCard(q, roleId), conclude })) addTabs(main.querySelector('.lesson'));
     if (t.references_json?.length) main.querySelector('.lesson').insertAdjacentHTML('afterend', `<section class="card refs"><h2>Referências</h2><ul>${t.references_json.map((r) => `<li>${[r.author, r.title, r.edition, r.publisher, r.year].filter(Boolean).map((v) => h(v.replace(/\.$/, ''))).join('. ')}.${r.url ? ` <a href="${h(r.url)}" target="_blank" rel="noopener noreferrer">Acessar</a>` : ''}</li>`).join('')}</ul></section>`);
     studyTabs(main.querySelector('#lessonView'), t, roleId);
     if (t.status) await mountSummary(main, Number(id), api, t.color, upload).catch(() => toast('Não foi possível carregar o seu resumo.', 'error'));

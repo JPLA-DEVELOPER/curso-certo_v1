@@ -222,6 +222,7 @@ const views = {
       // edital novo: gera o rascunho da página, sem sobrescrever uma página já existente
       if (pdf && !problem && !(await api(`/exams/${id}/page`)).content) await pageEditor(id, true);
     });
+    if (e.id) promptCard(`/exams/${e.id}/prompt`, 'Prompt da página do concurso').then((card) => { if (f.isConnected) f.after(card); }).catch(() => {});
     required(f, 'title', 'state', 'city');
     const city = f.querySelector('[name=city]');
     f.querySelector('[name=state]').onchange = (ev) => loadCities(city, ev.target.value);
@@ -757,6 +758,16 @@ const unpairs = (x = []) => x.map((p) => `${p.label}: ${p.value}`).join('\n');
 const syllabus = (t) => t.split(/^## /m).filter((b) => b.trim()).map((b) => { const [discipline, ...topics] = b.split('\n'); return { discipline: discipline.trim(), topics: topics.map((l) => l.replace(/^- /, '').trim()).filter(Boolean) }; });
 const unsyllabus = (x = []) => x.map((d) => `## ${d.discipline}\n${d.topics.map((t) => `- ${t}`).join('\n')}`).join('\n\n');
 
+// prompt editável: salvar, ver e voltar ao padrão
+async function promptCard(url, title) {
+  const saved = await api(url);
+  const area = el('textarea', { rows: 8, maxLength: 10000, value: saved.instructions });
+  area.setAttribute('aria-label', title);
+  return el('section', { className: 'card' }, el('h2', { textContent: title }), hint('Edite e salve para personalizar. Excluir volta ao padrão.'), area,
+    button('Salvar prompt', async () => { await api(url, 'PUT', { instructions: area.value }); say('Prompt salvo.'); }, '', 'Salvando…'),
+    confirmed('Excluir prompt', 'Voltar ao prompt padrão?', async () => { await api(url, 'DELETE'); area.value = (await api(url)).instructions; say('Prompt padrão restaurado.'); }));
+}
+
 async function pageEditor(id, auto = false) {
   const run = async () => {
     const screen = main.firstElementChild;
@@ -770,7 +781,9 @@ async function pageEditor(id, auto = false) {
   const { content, published } = await api(`/exams/${id}/page`);
   const c = content ?? { intro: '', info: [], dates: [], stages: [], roles: [] };
   const roles = data.roles.filter((r) => r.exam_id === id);
-  const fields = [{ section: 'Informações gerais' },
+  const fields = [{ section: 'Cargos do edital' },
+    ['all_roles', 'Todos os cargos', 'area', (c.all_roles ?? []).map((r) => [r.title, r.vacancies, r.reserve, r.salary, r.education, r.workload].join(' | ')).join('\n'), { help: 'Um por linha: Cargo | Vagas | Cadastro reserva | Salário | Escolaridade | Carga horária' }],
+    { section: 'Informações gerais' },
     ['intro', 'Texto de apresentação', 'area', c.intro, { ph: 'Resumo do concurso em 2 ou 3 frases' }],
     ['info', 'Destaques', 'area', unpairs(c.info), { ph: 'Vagas: 120\nInscrição: R$ 80,00', help: 'Um por linha, no formato "Nome: valor". Viram os quadros no topo da página.' }],
     ['dates', 'Cronograma', 'area', unpairs(c.dates), { ph: 'Inscrições: 05/01 a 05/02\nProva: 22/03', help: 'Um por linha, no formato "Evento: data".' }],
@@ -797,7 +810,7 @@ async function pageEditor(id, auto = false) {
   fields.push({ section: 'Publicação' }, ['published', 'Publicar esta página (conferi com o edital)', 'checkbox', published]);
   const lines = (t) => t.split('\n').map((l) => l.trim()).filter(Boolean);
   const table = (t) => lines(t).map((l) => { const [discipline, questions = '', weight = '', points = ''] = l.split('|').map((v) => v.trim()); return { discipline, questions, weight, points }; });
-  const read = (d) => ({ registration: { period: d.reg_period, site: d.reg_site, how: d.reg_how, exemption: d.reg_exemption },
+  const read = (d) => ({ all_roles: lines(d.all_roles).map((l) => { const [title, vacancies = '', reserve = '', salary = '', education = '', workload = ''] = l.split('|').map((v) => v.trim()); return { title, vacancies, reserve, salary, education, workload }; }), registration: { period: d.reg_period, site: d.reg_site, how: d.reg_how, exemption: d.reg_exemption },
     exam: { date: d.exam_date, time: d.exam_time, place: d.exam_place, duration: d.exam_duration },
     alerts: lines(d.alerts), rules: lines(d.rules), approval: lines(d.approval), tiebreak: lines(d.tiebreak), validity: d.validity, intro: d.intro, info: pairs(d.info), dates: pairs(d.dates), stages: d.stages.split('\n').filter((l) => l.trim()),
     roles: roles.map((r) => ({ role_id: Number(r.id), vacancies: d[`vacancies_${r.id}`], salary: d[`salary_${r.id}`], workload: d[`workload_${r.id}`], requirements: d[`requirements_${r.id}`],
@@ -813,13 +826,7 @@ async function pageEditor(id, auto = false) {
         preview.scrollIntoView();
       }), confirmed('Excluir página', 'Excluir a página deste concurso?', async () => { await api(`/exams/${id}/page`, 'DELETE'); await home(); say('Página excluída.'); })] : [])),
     f, preview);
-  const saved = await api(`/roles/${id}/prompt`);
-  const area = el('textarea', { rows: 8, maxLength: 10000, value: saved.instructions });
-  area.setAttribute('aria-label', 'Prompt da página de vendas');
-  main.append(el('section', { className: 'card' }, el('h2', { textContent: 'Prompt da página de vendas' }),
-    hint(saved.custom ? 'Este curso usa um prompt próprio.' : 'Este curso usa o prompt padrão. Edite e salve para personalizar.'), area,
-    button('Salvar prompt', async () => { await api(`/roles/${id}/prompt`, 'PUT', { instructions: area.value }); say('Prompt salvo.'); }, '', 'Salvando…'),
-    ...(saved.custom ? [confirmed('Excluir prompt', 'Excluir o prompt próprio e voltar ao padrão?', async () => { await api(`/roles/${id}/prompt`, 'DELETE'); area.value = (await api(`/roles/${id}/prompt`)).instructions; say('Prompt excluído. Vale o padrão.'); })] : [])));
+  main.append(await promptCard(`/exams/${id}/prompt`, 'Prompt da página do concurso'));
   scrollTo(0, 0);
   if (auto) await run();
 }
@@ -850,13 +857,14 @@ async function landingEditor(id, auto = false) {
       ...(role.content ? [el('a', { className: 'btn', href: `/oferta/${id}?previa=1`, target: '_blank', textContent: 'Ver prévia salva' }),
         button('Copiar endereço da página', async () => { await navigator.clipboard.writeText(link); say('Endereço copiado.'); }),
         confirmed('Excluir página', 'Excluir esta página de vendas?', async () => { await api(`/roles/${id}/page`, 'DELETE'); await home(); say('Página de vendas excluída.'); })] : [])), f);
+  main.append(await promptCard(`/roles/${id}/prompt`, 'Prompt da página de vendas'));
   scrollTo(0, 0);
   if (auto) await run();
 }
 
 async function home() {
   data = await api('/overview');
-  startTasks({ load: () => api('/ai-tasks'), dismiss: (id) => api(id ? `/ai-tasks/${id}` : '/ai-tasks', 'DELETE'), notify: (t, level) => toast(t, level, { sticky: true }), explain: (m) => ERRORS[m] ?? m });
+  startTasks({ control: (path, action) => api(path, 'POST', { action }), load: () => api('/ai-tasks'), dismiss: (id) => api(id ? `/ai-tasks/${id}` : '/ai-tasks', 'DELETE'), notify: (t, level) => toast(t, level, { sticky: true }), explain: (m) => ERRORS[m] ?? m });
   show();
 }
 

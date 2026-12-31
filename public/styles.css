@@ -199,3 +199,5 @@ main button.deck-no{background:#fff;color:#8e1c1c;border-color:#e3b4b4}
 .cookie-bar{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:30;max-width:640px;margin:0 auto;box-shadow:0 10px 34px #0d1b2a40}
 .cookie-bar p{margin:0 0 10px}footer button.cookie-link{display:block;margin:0 auto;min-height:36px;font-size:.85rem}
 @media (prefers-reduced-motion:reduce){.deck-card.turn{animation:none}a.card{transition:none}}
+footer button.cookie-link{background:none;border:0;min-height:0;padding:4px;font-size:.75rem;font-weight:400;color:var(--muted);text-decoration:underline;opacity:.7}
+button.mini{min-height:30px;padding:2px 10px;margin:4px 6px 0 0;font-size:.8rem}

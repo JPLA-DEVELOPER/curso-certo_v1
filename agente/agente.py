@@ -15,7 +15,10 @@ from gemini import GEMINI_URL, attach_files, detect_model, get_input_box
 
 SITE = os.environ["SITE_URL"].rstrip("/")
 TOKEN = os.environ["LOCAL_AI_TOKEN"]
-PAUSE = int(os.environ.get("PAUSA_SEGUNDOS", "15"))  # intervalo entre pedidos
+PAUSE = int(os.environ.get("PAUSA_SEGUNDOS", "45"))  # intervalo mínimo entre chats
+PER_HOUR = int(os.environ.get("MAX_POR_HORA", "30"))
+KEEP = int(os.environ.get("MANTER_CHATS", "5"))  # só apaga chats criados pelo agente
+CHATS = Path(__file__).with_name("chats.json")
 TIMEOUT = 300
 
 
@@ -88,13 +91,59 @@ def ask(page, prompt, file=None):
     raise RuntimeError("sem resposta completa no tempo limite")
 
 
+def wait_turn(history):
+    """Respeita o intervalo e o teto por hora, avisando o servidor que continua ligado."""
+    while True:
+        now = time.time()
+        history[:] = [t for t in history if now - t < 3600]
+        free = max(history[-1] + PAUSE if history else 0, history[0] + 3600 if len(history) >= PER_HOUR else 0)
+        if free <= now:
+            return
+        time.sleep(min(20, free - now))
+        try:
+            api("/ping")
+        except Exception:
+            pass
+
+
+def delete_chat(page, url):
+    page.goto(url, wait_until="domcontentloaded")
+    time.sleep(3)
+    check_block(page)
+    if page.url.rstrip("/") != url.rstrip("/"):
+        return  # o chat já não existe
+    page.locator("[data-test-id='conversation-actions-menu-icon-button'], button[aria-label*='ações da conversa' i], button[aria-label*='conversation actions' i]").first.click(timeout=8000)
+    page.locator("[data-test-id='delete-button'], [role='menuitem']:has-text('Excluir'), [role='menuitem']:has-text('Delete')").first.click(timeout=8000)
+    page.locator("[data-test-id='confirm-button'], mat-dialog-container button:has-text('Excluir'), mat-dialog-container button:has-text('Delete')").first.click(timeout=8000)
+    time.sleep(2)
+
+
+def clean_up(page):
+    """Guarda o endereço do chat recém-criado e apaga os mais antigos do agente."""
+    chats = json.loads(CHATS.read_text()) if CHATS.exists() else []
+    if "/app/" in page.url and page.url not in chats:
+        chats.append(page.url)
+    while len(chats) > KEEP:
+        try:
+            delete_chat(page, chats[0])
+        except Blocked:
+            raise
+        except Exception as err:
+            print(f"  não consegui apagar um chat antigo: {err}")
+            break
+        chats.pop(0)
+    CHATS.write_text(json.dumps(chats[-200:]))
+
+
 def main():
     with sync_playwright() as p:
         browser = p.chromium.connect_over_cdp("http://127.0.0.1:9222")
         context = browser.contexts[0]
         page = next((pg for pg in context.pages if "gemini.google.com" in pg.url), None) or context.new_page()
         print(f"Agente ligado em {SITE}")
+        history = []
         while True:
+            wait_turn(history)
             try:
                 job = api("/next")
             except Exception as err:
@@ -109,6 +158,8 @@ def main():
                 text = ask(page, job["prompt"], job.get("file"))
                 api(f"/{job['id']}/result", {"text": text})
                 print(f"  respondido ({detect_model(page)})")
+                history.append(time.time())
+                clean_up(page)
             except Blocked as err:
                 api(f"/{job['id']}/result", {"error": str(err)})
                 sys.exit(f"PARADO: {err}. Resolva no navegador, religue no painel e rode o agente de novo.")
@@ -118,7 +169,6 @@ def main():
                     api(f"/{job['id']}/result", {"error": str(err)[:300]})
                 except Exception:
                     pass
-            time.sleep(PAUSE)
 
 
 if __name__ == "__main__":

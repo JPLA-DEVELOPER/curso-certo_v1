@@ -1,11 +1,11 @@
 // Fila de IA no painel: botão flutuante, lista das tarefas e aviso ao terminar.
 const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
-const STATUS = { queued: 'Na fila', running: 'Executando', done: 'Concluída', error: 'Falhou' };
+const STATUS = { paused: 'Pausada', canceled: 'Cancelada', queued: 'Na fila', running: 'Executando', done: 'Concluída', error: 'Falhou' };
 const callbacks = new Map();
-let dismiss, load, notify, explain, timer, box, panel, toggle, seen;
+let control, dismiss, load, notify, explain, timer, box, panel, toggle, seen;
 
 export function startTasks(options) {
-  ({ load, notify, explain, dismiss } = options);
+  ({ load, notify, explain, dismiss, control } = options);
   if (box) return refresh();
   toggle = make('button', { type: 'button', className: 'task-toggle', textContent: '✨', title: 'Tarefas de IA', onclick: () => { panel.hidden = !panel.hidden; if (!panel.hidden) refresh(); } });
   panel = make('div', { className: 'card task-panel', hidden: true });
@@ -22,8 +22,8 @@ export async function refresh() {
   clearTimeout(timer);
   let active = 0;
   try {
-    const { tasks, auto } = await load();
-    const open = tasks.filter((t) => ['queued', 'running'].includes(t.status));
+    const { tasks, auto, autoPaused } = await load();
+    const open = tasks.filter((t) => ['queued', 'running', 'paused'].includes(t.status));
     active = open.length;
     // na primeira leitura só as pendentes serão avisadas
     seen ??= new Set(open.map((t) => t.id));
@@ -41,12 +41,20 @@ export async function refresh() {
     toggle.setAttribute('aria-label', `Tarefas de IA${active ? `: ${active} em andamento` : ''}`);
     const close = (id) => async () => { await dismiss(id); await refresh(); };
     const finished = tasks.some((t) => !open.includes(t));
+    const act = (label, path, action, ask) => make('button', { type: 'button', className: 'ghost mini', textContent: label, onclick: async () => {
+      if (ask && !window.confirm(ask)) return;
+      await control(path, action);
+      await refresh();
+    } });
+    const clock = (v) => (v ? new Date(v).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');
     panel.replaceChildren(make('h3', { textContent: 'Tarefas de IA' }),
       ...(finished ? [make('button', { type: 'button', className: 'ghost', textContent: 'Limpar concluídas', onclick: close() })] : []),
-      ...(auto.lessons || auto.preparing ? [make('p', { className: 'muted', textContent: `Geração automática: ${auto.lessons} aula(s) na fila e ${auto.preparing} em preparação.` })] : []),
+      make('div', {}, make('p', { className: 'muted', textContent: `Geração automática${autoPaused ? ' (pausada)' : ''}: ${auto.lessons} aula(s) na fila e ${auto.preparing} em preparação.` }),
+        act(autoPaused ? 'Retomar' : 'Pausar', '/ai-auto/control', autoPaused ? 'resume' : 'pause'), act('Cancelar fila', '/ai-auto/control', 'cancel', 'Cancelar toda a geração automática pendente?')),
+      ...(open.length ? [make('div', {}, act('Pausar tudo', '/ai-tasks/control', 'pause'), act('Retomar tudo', '/ai-tasks/control', 'resume'), act('Cancelar tudo', '/ai-tasks/control', 'cancel', 'Cancelar todas as tarefas?'))] : []),
       ...(tasks.length ? tasks.map((t) => make('div', { className: `task ${t.status} ${t.level ?? ''}` }, make('b', { textContent: t.label }),
         ...(open.includes(t) ? [] : [make('button', { type: 'button', className: 'task-close', textContent: '×', ariaLabel: 'Fechar tarefa', onclick: close(t.id) })]),
-        make('small', { textContent: `${STATUS[t.status]} · ${new Date(t.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}${t.message ? ` · ${explain(t.message)}` : ''}` })))
+        make('small', { textContent: `${STATUS[t.status]} · Início: ${clock(t.started_at)} · Fim: ${clock(t.finished_at)}${t.message ? ` · ${explain(t.message)}` : ''}` })))
         : [make('p', { className: 'muted', textContent: 'Nenhuma tarefa ainda.' })]));
   } catch { /* sem conexão: tenta de novo */ }
   // sem nada em andamento, não há consulta periódica: abrir a lista atualiza

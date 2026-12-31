@@ -1,0 +1,20 @@
+.lesson{font-size:15px}.lesson b{font-weight:700}
+.lesson-top{position:sticky;top:0;z-index:1;background:var(--bg);padding:4px 0}.mode{margin:0 0 4px;justify-content:center}.mode [aria-pressed=true]{background:var(--ink);color:#fff}
+.timeline{display:flex;justify-content:space-between;background:linear-gradient(#e07a00,#e07a00) center 18px/80% 3px no-repeat}
+.timeline button{display:flex;flex-direction:column;align-items:center;background:none;border:0;color:var(--ink);padding:0;font-size:.75rem}
+.timeline span{width:34px;height:34px;line-height:30px;border-radius:50%;border:2px solid #e07a00;background:#fff}.timeline .done span{background:var(--action);border-color:var(--action);color:#fff}
+.step{scroll-margin-top:200px}
+.lesson .box.termo{margin-left:auto;max-width:85%;font-size:.85em;background:#eef4ff;border-left:4px solid #173f8a}.box.como-ler{background:#fff4e0}.box.resumo,.box.objetivos{background:#e7f6ef}
+.why{border-top:1px dashed var(--line);margin-top:8px}
+.map{text-align:center}.map .root{display:inline-block;background:var(--ink);color:#fff;border-radius:10px;padding:8px 16px}
+.map>ul{list-style:none;padding:12px 0 0 16px;margin-left:16px;border-left:3px solid #e07a00;text-align:left}.map>ul>li{margin:8px 0}
+.verde{--c:#007a52}.vermelho{--c:#b3261e}.amarelo{--c:#b26a00}.azul{--c:#173f8a}.map .node{background:var(--c);border-color:var(--c)}
+.fig{margin:12px 0;text-align:center}.fig span{display:inline-block;border:2px solid #173f8a;border-radius:8px;padding:6px 10px;margin:4px}.fig i,.flow em{color:#e07a00}
+.flow ol{list-style:none;padding:0}.flow li{border:2px solid #173f8a;border-radius:10px;padding:8px;margin-bottom:22px;position:relative}.flow li:not(:last-child)::after{content:"↓";color:#e07a00;position:absolute;left:50%;top:100%}.flow em{display:block;color:#b3261e}
+.flips{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.lesson .flip{background:none;border:0;padding:0;perspective:700px;color:var(--ink)}.flip>span{display:grid;transform-style:preserve-3d;transition:transform .6s}.flip[aria-pressed=true]>span{transform:rotateY(180deg)}
+.flip>span>span{grid-area:1/1;backface-visibility:hidden;min-height:110px;border-radius:12px;padding:12px;background:#eef4ff;border:2px solid #173f8a}.flip>span>span+span{transform:rotateY(180deg);background:#fff4e0;border-color:#e07a00}.flip small{display:block;opacity:.6}
+.round{margin:8px 0}.round span{display:block}.round button,.sim button{margin:4px 4px 0 0}.pick.right{background:#007a52}.pick.wrong{background:#b3261e}
+.lesson textarea{width:100%}.lesson .mermaid .flowchart-link{stroke:#e07a00!important}
+.compact .step>p,.compact .step>ul,.compact .step>ol,.compact .box.como-ler,.compact .box.termo,.compact .box.dica,.compact .box.exemplo{display:none}
+@media (prefers-reduced-motion:reduce){.flip>span{transition:none}}
