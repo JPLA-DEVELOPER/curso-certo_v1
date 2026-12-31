@@ -1,3 +1,4 @@
+import { deck } from './deck.js';
 import { ic } from '/icons.js';
 import { mountSummary } from '/summary.js';
 import { mountExam } from '/exam.js';
@@ -113,6 +114,27 @@ function badge(total) {
   if (total) warned = true;
 }
 const views = {
+  async cartoes(roleId) {
+    const { course, data } = await api(`/my/courses/${Number(roleId)}/cards`);
+    courseView(course, 'Flashcards');
+    if (!data.length) return main.insertAdjacentHTML('beforeend', '<p class="card">Os flashcards das suas aulas aparecerão aqui.</p>');
+    const due = data.filter((c) => c.due);
+    main.insertAdjacentHTML('beforeend', `<p class="muted">${due.length} para revisar hoje · ${data.filter((c) => c.fresh).length} ainda não vistos · ${data.length} no total</p>
+      <div class="filters"><label>Disciplina<select id="disc"><option value="">Todas</option>${[...new Set(data.map((c) => c.discipline))].map((d) => `<option>${h(d)}</option>`).join('')}</select></label>
+      <label>O que estudar<select id="which"><option value="due">Para revisar hoje</option><option value="fresh">Ainda não vistos</option><option value="">Todos</option></select></label></div><div id="deck"></div>`);
+    const which = main.querySelector('#which');
+    const disc = main.querySelector('#disc');
+    if (!due.length) which.value = data.some((c) => c.fresh) ? 'fresh' : '';
+    const show = () => {
+      const list = data.filter((c) => (!disc.value || c.discipline === disc.value) && (!which.value || c[which.value]));
+      const box = main.querySelector('#deck');
+      if (!list.length) box.innerHTML = '<p class="card">Nenhum cartão nesta seleção.</p>';
+      else deck(box, list, (c, knew) => { c.fresh = false; c.due = !knew; api('/my/cards', 'POST', { topicId: c.topicId, front: c.front, knew }).catch(() => toast('Não foi possível salvar a revisão.', 'error')); });
+    };
+    which.onchange = show;
+    disc.onchange = show;
+    show();
+  },
   async revisoes() {
     const { settings, courses, total } = await api('/my/reviews');
     badge(total);
@@ -121,7 +143,8 @@ const views = {
     main.innerHTML = `<h1>Revisões</h1>${pending.map((c) => `<section class="card"><h2>${h(c.role)}</h2><p>Releia estes resumos e depois refaça as questões.</p>
         <ol class="lessons">${c.lessons.map((l) => `<li><a href="#/topico/${l.id}/${c.role_id}"><span class="grow"><b>${h(l.title)}</b><small class="muted">${h(l.discipline)}</small></span><span class="tag">${l.due} para refazer</span></a></li>`).join('')}</ol>
         <a class="btn" href="#/revisar/${c.role_id}">Refazer questões</a></section>`).join('') || '<p class="card">Nada para revisar hoje.</p>'}
-      <form class="card"><h2>Como quero revisar</h2>
+      ${courses.map((c) => `<section class="card review-cards"><div><h2>🗂️ Flashcards</h2><p class="muted">${h(c.role)}</p></div><a class="btn" href="#/cartoes/${c.role_id}">Revisar cartões</a></section>`).join('')}
+      <form class="card"><h2>Como quero revisar questões</h2>
         ${field('Refazer depois de quantos dias', { id: 'days', type: 'number', min: 1, max: 365, required: '', value: settings.days }, 'Conta a partir da sua última resposta em cada questão.')}
         <fieldset><legend>Quais questões voltam</legend>${box('todas', 'Todas')}${box('erradas', 'As que errei')}${box('duvida', 'As que marquei com dúvida')}${box('chute', 'As que chutei')}</fieldset>
         ${field('Máximo de questões por vez', { id: 'limit', type: 'number', min: 1, max: 500, required: '', value: settings.limit })}
@@ -236,10 +259,13 @@ const views = {
   },
   async '' () {
     const { data } = await api('/exams');
-    main.innerHTML = `<section class="hero"><h1>Estude o que cai no concurso da sua cidade</h1><p>Resumos por tópico, questões comentadas e revisão dos seus erros, organizados por cargo.</p>
-        <p><a class="btn" href="#/concursos">Ver concursos disponíveis</a></p></section>
-      <h2>Como funciona</h2><ol class="grid steps"><li><b>Escolha seu cargo</b>Veja as disciplinas e experimente os tópicos grátis.</li>
-        <li><b>Pague com Pix, cartão ou boleto</b>O link de acesso chega no seu e-mail.</li><li><b>Estude e revise</b>Responda, leia os comentários e refaça o que errou.</li></ol>
+    main.innerHTML = `<section class="hero"><h1>Estude o que cai no seu concurso</h1><p>Aulas escritas a partir do edital, questões comentadas no estilo da banca e revisões programadas para você não esquecer o que estudou.</p>
+        <p><a class="btn" href="#/concursos">Encontrar meu concurso</a></p></section>
+      <h2>O que você encontra</h2><ul class="grid features"><li><b>📘 Aulas focadas no edital</b>Texto claro e organizado por cargo e disciplina.</li>
+        <li><b>✏️ Questões comentadas</b>No estilo da banca, com a explicação do gabarito.</li><li><b>🗂️ Flashcards</b>Cartões para fixar o essencial.</li>
+        <li><b>🔁 Revisões programadas</b>O que precisa voltar aparece no dia certo.</li><li><b>📝 Suas anotações</b>Um espaço para escrever e montar seus resumos.</li><li><b>✨ Resumos com IA</b>Apoio para sintetizar o que você estudou.</li></ul>
+      <h2>Como funciona</h2><ol class="grid steps"><li><b>Escolha seu cargo</b>Veja as disciplinas e experimente as aulas grátis.</li>
+        <li><b>Pague com Pix, cartão ou boleto</b>O link de acesso chega no seu e-mail.</li><li><b>Estude e revise</b>Leia, responda, anote e volte nas revisões.</li></ol>
       ${data.length ? `<h2>Concursos disponíveis</h2><div class="grid">${data.slice(0, 4).map(examCard).join('')}</div>` : ''}`;
   },
   async concursos() {
@@ -263,9 +289,9 @@ const views = {
     show();
   },
   async sobre() {
-    main.innerHTML = `<h1>Sobre o Curso Certo</h1><div class="card"><p>O Curso Certo ajuda quem vai prestar concurso municipal a estudar com foco: o conteúdo é organizado por concurso, cargo e disciplina.</p>
-      <p>Cada tópico traz um resumo e questões comentadas. O que você erra vai para o caderno de erros, para revisar depois.</p>
-      <p>Os resumos e as questões são gerados com apoio de inteligência artificial a partir de textos oficiais e revisados antes da publicação. Na dúvida, vale sempre o edital e a lei.</p></div>`;
+    main.innerHTML = `<h1>Sobre o Curso Certo</h1><div class="card"><p>O Curso Certo é uma plataforma de estudo para concursos públicos. O conteúdo é organizado por concurso, cargo e disciplina, seguindo o que o edital pede.</p>
+      <p>Você estuda por aulas escritas, fixa com flashcards, treina com questões comentadas no estilo da banca e volta ao que precisa nas revisões programadas. Também pode fazer suas anotações e gerar resumos com apoio de IA.</p>
+      <p>Aulas e questões são produzidas com apoio de inteligência artificial a partir de fontes consultadas e revisadas antes da publicação. Na dúvida, vale sempre o edital e a lei.</p></div>`;
   },
   async privacidade() {
     const c = await api('/site');
@@ -276,7 +302,7 @@ const views = {
       ['Dados que coletamos', 'Nome, e-mail, WhatsApp e estado; senha (guardada apenas de forma protegida); pedidos e acessos; respostas, resumos e progresso nos estudos; e registros técnicos, como endereço IP, para segurança.'],
       ['Para que usamos', 'Criar sua conta, processar a compra, liberar o curso, registrar seu progresso, prestar suporte, prevenir fraudes e cumprir obrigações legais. As bases são a execução do contrato, a obrigação legal e o legítimo interesse (art. 7º da LGPD).'],
       ['Com quem compartilhamos', 'Somente com fornecedores necessários ao serviço: Mercado Pago (pagamentos), Brevo (e-mails), Render e serviços de banco de dados e armazenamento em nuvem (hospedagem). Alguns podem tratar dados fora do Brasil. Não vendemos seus dados.'],
-      ['Cookies e conteúdo externo', 'Usamos um cookie para manter você conectado e o armazenamento do navegador para o funcionamento do site. Vídeos do YouTube, quando exibidos, seguem a política do Google.'],
+      ['Cookies e conteúdo externo', 'Usamos um cookie essencial para manter você conectado. Se você aceitar, cookies de preferência guardam escolhas como a última aba de estudo; você pode mudar isso em “Preferências de cookies”, no rodapé. Vídeos do YouTube, quando exibidos, seguem a política do Google.'],
       ['Por quanto tempo guardamos', 'Enquanto a conta existir. Registros de compra são mantidos pelo prazo exigido pela legislação.'],
       ['Seus direitos', `Você pode pedir confirmação, acesso, correção, portabilidade, eliminação e informações sobre o compartilhamento, além de revogar consentimentos (art. 18 da LGPD). Fale por ${contact}. Também é possível reclamar à ANPD.`]];
     main.innerHTML = `<h1>Política de Privacidade</h1><p>Atualizada em dezembro de 2026.</p><div class="card"><h2>Estatísticas de acesso</h2><p>Registramos as páginas visitadas, a origem da visita (campanha ou site) e a passagem pela compra, para melhorar o site e a divulgação. Não usamos cookies de publicidade nem guardamos o seu endereço IP; para quem está conectado ou inicia uma compra, o registro fica ligado à conta por até 400 dias.</p>${sections.map(([t, p]) => `<h2>${t}</h2><p>${p}</p>`).join('')}</div>`;
@@ -476,15 +502,7 @@ function trackView(name, arg) {
 function studyTabs(view, t, roleId) {
   const panel = (name) => view.querySelector(`[data-panel="${name}"]`);
   const cards = t.flashcards_json ?? [];
-  if (cards.length) {
-    panel('cards').innerHTML = `<p class="muted">Toque no cartão para virar.</p><div class="flip-grid">${cards.map((c, i) => `<button type="button" class="flip" aria-pressed="false"><span class="flip-in"><span class="face front"><small>Cartão ${i + 1} de ${cards.length}</small><b>${h(c.front)}</b>${c.hint ? `<small>Dica: ${h(c.hint)}</small>` : ''}</span><span class="face back" aria-hidden="true"><small>Resposta</small><span>${h(c.back)}</span></span></span></button>`).join('')}</div>`;
-    panel('cards').querySelectorAll('.flip').forEach((b) => { b.onclick = () => {
-      const on = b.getAttribute('aria-pressed') !== 'true';
-      b.setAttribute('aria-pressed', on);
-      b.querySelector('.front').setAttribute('aria-hidden', on);
-      b.querySelector('.back').setAttribute('aria-hidden', !on);
-    }; });
-  }
+  if (cards.length) deck(panel('cards'), cards, (c, knew) => { if (t.status) api('/my/cards', 'POST', { topicId: t.id, front: c.front, knew }).catch(() => {}); });
   panel('questoes').append(...t.questions.map((q) => questionCard(q, roleId)));
   const bar = Object.assign(document.createElement('div'), { className: 'tabs study-tabs' });
   for (const [name, label, count] of [['aula', '📘 Aula', 1], ['cards', `🗂️ Flashcards (${cards.length})`, cards.length], ['questoes', `✏️ Questões (${t.questions.length})`, t.questions.length]]) {
@@ -495,9 +513,12 @@ function studyTabs(view, t, roleId) {
       view.querySelectorAll('[data-panel]').forEach((p) => { p.hidden = p.dataset.panel !== name; });
       for (const b of bar.children) b.setAttribute('aria-pressed', b === tab);
     };
+    tab.dataset.tab = name;
+    tab.addEventListener('click', () => prefer('cc_aba', name));
     bar.append(tab);
   }
   panel('aula').before(bar);
+  bar.querySelector(`[data-tab="${readCookie('cc_aba')}"]`)?.click();
 }
 
 function addTabs(lesson) {
@@ -532,6 +553,25 @@ async function render() {
 }
 // volta do Mercado Pago
 if (new URLSearchParams(location.search).has('retorno')) history.replaceState(null, '', '/#/pedido');
+function readCookie(name) { return document.cookie.split('; ').find((c) => c.startsWith(`${name}=`))?.split('=')[1] ?? ''; }
+function setCookie(name, value, days) { document.cookie = `${name}=${value}; max-age=${days * 86400}; path=/; SameSite=Lax${location.protocol === 'https:' ? '; Secure' : ''}`; }
+function prefer(name, value) { if (readCookie('cc_consent') === 'all') setCookie(name, value, 180); }
+function askCookies() {
+  document.querySelector('.cookie-bar')?.remove();
+  const bar = Object.assign(document.createElement('div'), { className: 'cookie-bar card' });
+  bar.innerHTML = '<p>Usamos um cookie essencial para o login. Com sua permissão, também guardamos suas preferências de estudo. <a href="#/privacidade">Saiba mais</a></p><div><button type="button" data-v="all">Aceitar</button> <button type="button" class="ghost" data-v="essential">Só o essencial</button></div>';
+  bar.onclick = (e) => {
+    const v = e.target.dataset.v;
+    if (!v) return;
+    setCookie('cc_consent', v, 365);
+    if (v !== 'all') setCookie('cc_aba', '', 0);
+    bar.remove();
+  };
+  document.body.append(bar);
+}
+const prefs = Object.assign(document.createElement('button'), { type: 'button', className: 'ghost cookie-link', textContent: 'Preferências de cookies', onclick: askCookies });
+document.querySelector('footer').append(prefs);
+if (!readCookie('cc_consent')) askCookies();
 addEventListener('hashchange', render);
 render();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');

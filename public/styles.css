@@ -161,3 +161,41 @@ button.flip:focus-visible{outline:3px solid var(--action);border-radius:16px}
 .face.back{transform:rotateY(180deg);background:linear-gradient(150deg,#007a52,#0d1b2a);color:#fff;border:0}
 .face small{opacity:.75}
 @media (prefers-reduced-motion:reduce){.flip-in{transition:none}}
+button.task-toggle{width:40px;height:40px;min-height:0;padding:0;border-radius:50%;position:relative;background:#fff;color:#0d1b2a;border:1px solid var(--line);box-shadow:0 2px 8px #0d1b2a26;opacity:.85}
+.task-toggle span{position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;border-radius:9px;background:var(--action);color:#fff;font-size:11px;line-height:18px}
+.task{position:relative;padding-right:36px}
+button.task-close{position:absolute;top:2px;right:2px;width:28px;height:28px;min-height:0;padding:0;background:none;border:0;color:inherit;font-size:20px;cursor:pointer}
+details.block>summary{cursor:pointer;display:flex;align-items:center;gap:10px}
+details.block>summary h2{margin:0}
+details.block>summary::before{content:'▸'}details.block[open]>summary::before{content:'▾'}
+
+/* revisão geral de layout */
+body{-webkit-text-size-adjust:100%}
+h1,h2,h3{text-wrap:balance}
+.card{box-shadow:0 1px 3px #0d1b2a0f}
+a.card{transition:transform .15s,box-shadow .15s}a.card:hover{transform:translateY(-2px);box-shadow:0 8px 22px #0d1b2a1a}
+.hero{background:linear-gradient(135deg,#0d1b2a,#0b4a3a);padding:clamp(24px,6vw,48px)}.hero p{max-width:60ch;font-size:1.05rem}
+.lesson{line-height:1.75}.lesson p,.lesson li{max-width:72ch}.lesson table{display:block;overflow-x:auto}
+input:focus,select:focus,textarea:focus{border-color:var(--action)}
+.features,.steps{padding-left:0;list-style-position:inside}
+.features li{list-style:none;background:#fff;border:1px solid var(--line);border-radius:14px;padding:16px}.features b{display:block}
+.filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.review-cards{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px}.review-cards h2{margin:0}.review-cards p{margin:0}
+.admin .card.step>summary,.admin details.block>summary{padding:6px 0;font-weight:600}.admin details.block{background:#fff;border:1px solid var(--line);border-radius:14px;padding:10px 16px;margin:10px 0}
+.admin h4{margin:18px 0 6px}
+@media (max-width:640px){header nav{flex-wrap:nowrap;overflow-x:auto;width:100%}header nav a{white-space:nowrap}main{padding-left:12px;padding-right:12px}.price{float:none;display:block}}
+.deck{max-width:560px;margin:0 auto}
+.deck-head{display:flex;justify-content:space-between;color:var(--muted);font-weight:600;white-space:pre}
+.deck progress{width:100%;height:8px;accent-color:var(--action)}
+main button.deck-card{display:flex;flex-direction:column;justify-content:space-between;align-items:center;gap:16px;width:100%;min-height:320px;margin:12px 0;padding:24px;text-align:center;background:#fff;color:var(--ink);border:1px solid var(--line);border-top:8px solid var(--accent,#007a52);border-radius:22px;box-shadow:0 14px 34px #0d1b2a1f;font-weight:400}
+.deck-card p{font-size:clamp(1.15rem,4.5vw,1.45rem);line-height:1.45;font-weight:600;margin:auto 0;white-space:pre-line}
+.deck-card small{color:var(--muted)}
+main button.deck-card.is-back{background:linear-gradient(150deg,#007a52,#0d1b2a);color:#fff;border-color:transparent}
+.deck-card.is-back small{color:#d7efe6}.deck-card.is-back p{font-weight:400}
+.deck-card.turn{animation:turn .35s ease}@keyframes turn{from{transform:perspective(900px) rotateY(75deg)}to{transform:none}}
+.deck-rate{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+main button.deck-no{background:#fff;color:#8e1c1c;border-color:#e3b4b4}
+.deck-end{text-align:center}
+.cookie-bar{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:30;max-width:640px;margin:0 auto;box-shadow:0 10px 34px #0d1b2a40}
+.cookie-bar p{margin:0 0 10px}footer button.cookie-link{display:block;margin:0 auto;min-height:36px;font-size:.85rem}
+@media (prefers-reduced-motion:reduce){.deck-card.turn{animation:none}a.card{transition:none}}

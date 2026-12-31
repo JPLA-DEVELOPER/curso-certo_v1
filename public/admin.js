@@ -295,8 +295,8 @@ const views = {
     filter.value = String(examFilter);
     filter.onchange = () => { examFilter = filter.value; draw(); };
     draw();
-    return [...(t.id ? [] : [hint('Cadastre as fontes gerais, crie as aulas (em lote ou uma a uma), revise e publique. Fontes específicas de cada aula são opcionais.')]),
-      ...(t.id ? [editing(t, t.title), f, ...cancel(t)] : [general(), bulk(),
+    return [...(t.id ? [] : [hint('Caminho mais rápido: cadastre as fontes da disciplina, gere as aulas em lote pelo edital e aprove o que ficou pronto. Fontes específicas de cada aula são opcionais.')]),
+      ...(t.id ? [editing(t, t.title), f, ...cancel(t)] : [general(), bulk(), approvals(),
         el('details', { className: 'card step' }, el('summary', { textContent: '3. Criar uma aula manualmente' }), f)]),
       el('h2', { textContent: `Aulas cadastradas (${data.topics.length})` }), wrap('Mostrar aulas de', filter), listBox];
   },
@@ -341,7 +341,7 @@ const views = {
         ...(s.tripped ? [el('p', { textContent: `Modo local DESLIGADO: ${s.reason}` }), button('Religar modo local', () => save('/ai-local/reset', {}, 'POST'))] : [])),
         form(fields, 'Salvar escolha de IA', (d) => save('/ai-routing', d, 'PUT')));
     }).catch((err) => routing.replaceChildren(hint(err.message)));
-    return [hint('Escolha a IA de cada tarefa e acompanhe os pedidos.'), routing, f, state, list('Pedidos de geração', data.jobs.map((j) => [`${topicName(j.topic_id)} · ${JOB[j.status] ?? j.status} · ${j.attempts} tentativa(s) ${j.last_error ?? ''}`,
+    return [hint('Escolha a IA de cada tarefa e acompanhe os pedidos.'), fold('IA de cada tarefa', null, routing), fold('Modelo padrão da API', null, f), fold('Situação dos modelos', null, state), list('Pedidos de geração', data.jobs.map((j) => [`${topicName(j.topic_id)} · ${JOB[j.status] ?? j.status} · ${j.attempts} tentativa(s) ${j.last_error ?? ''}`,
       ...(['pending', 'failed', 'retry'].includes(j.status) ? [button('Gerar agora', () => generate(j.id), 'ghost', 'Gerando…')] : []),
       button('Abrir aula', () => review(j.topic_id), 'ghost', 'Abrindo…'),
       ...(j.status === 'running' ? [] : [confirmed('Excluir', 'Excluir este pedido de geração?', () => save(`/jobs/${j.id}`, undefined, 'DELETE'))])]))];
@@ -384,7 +384,14 @@ function show(item) {
 }
 
 // bloco numerado da tela de conteúdo, com atalho no topo
-const block = (title, help, ...kids) => el('section', { className: 'block' }, el('h2', { className: 'inline' }, title, ...(help ? [tipEl(help)] : [])), ...kids);
+// seções recolhidas; as que estavam abertas continuam abertas quando a tela é redesenhada
+const opened = new Set();
+const fold = (title, help, ...kids) => {
+  const box = el('details', { className: 'block', open: opened.has(title) }, el('summary', {}, el('h2', { className: 'inline' }, title, ...(help ? [tipEl(help)] : []))), ...kids);
+  box.addEventListener('toggle', () => opened[box.open ? 'add' : 'delete'](title));
+  return box;
+};
+const block = fold;
 
 async function review(id) {
   const t = await api(`/topics/${id}`);
@@ -421,7 +428,7 @@ async function review(id) {
     block(`5. Questões (${t.questions.length})`, null, ...questions, el('h3', { textContent: 'Adicionar uma questão' }), newQuestion(id)),
     block('Revisão por outra IA', 'Confere o texto salvo e as questões contra as fontes. Não substitui a sua conferência.', peer(id, t, text)),
   ];
-  const shortcuts = el('div', { className: 'steps-nav' }, ...['Fontes', 'Gerar com IA', 'Texto e publicação', 'Materiais', 'Questões'].map((name, i) => nav(name, () => blocks[i].scrollIntoView({ behavior: 'smooth' }))));
+  const shortcuts = el('div', { className: 'steps-nav' }, ...['Fontes', 'Gerar com IA', 'Texto e publicação', 'Materiais', 'Questões'].map((name, i) => nav(name, () => (blocks[i].open = true) && blocks[i].scrollIntoView({ behavior: 'smooth' }))));
   main.replaceChildren(nav('‹ Voltar para as aulas', () => { tab = 'Aulas'; show(); }),
     el('p', { className: 'muted', textContent: `${examName(t.exam_id)} · ${roleName(t.role_id)} · ${t.discipline}` }),
     el('h1', { textContent: t.published ? `Aula ${lessonNo(data.topics.find((x) => x.id === t.id))}: ${t.title}` : `Rascunho: ${t.title}` }),
@@ -507,6 +514,12 @@ function bulk() {
         show(); say('Aulas na fila. Elas serão geradas aos poucos, como rascunho para revisão.');
       }, '', 'Criando…'));
   }, 'Lendo o edital…');
+  f.append(button('✨ Gerar tudo automaticamente', async () => {
+    const d = Object.fromEntries(new FormData(f));
+    if (!d.discipline?.trim() || !d.text?.trim()) return warn('Escolha a disciplina e cole os tópicos.');
+    const [examId, roleId] = d.target.split(':');
+    await background('/auto-batch', { examId, roleId, discipline: d.discipline, text: d.text }, async () => { data = await api('/overview'); });
+  }, 'ghost', 'Enviando…'));
   const title = el('summary', { textContent: '2. Gerar aulas em lote pelo edital' });
   const shell = el('details', { className: 'card step' }, title, f, preview, status);
   const refresh = () => api('/auto').then(({ items }) => {
@@ -528,6 +541,29 @@ function bulk() {
   }).catch((err) => status.replaceChildren(hint(err.message)));
   refresh();
   return shell;
+}
+
+function approvals() {
+  const body = el('div');
+  const load = async () => {
+    const { drafts } = await api('/drafts');
+    const picks = drafts.map((d) => ({ ...d, box: el('input', { type: 'checkbox', checked: d.issues === 0 }) }));
+    const groups = [...new Set(picks.map((p) => `${examName(p.exam_id)} · ${p.discipline}`))];
+    body.replaceChildren(...(picks.length ? [] : [hint('Nenhum rascunho aguardando aprovação.')]),
+      ...groups.flatMap((g) => [el('h4', { textContent: g }), ...picks.filter((p) => `${examName(p.exam_id)} · ${p.discipline}` === g).map((p) => el('p', {}, p.box, ` ${p.title} `,
+        p.issues === 0 ? badge('sem inconsistências', 'ok') : badge(p.issues === null ? 'sem revisão' : `${p.issues} apontamento(s)`, 'warn'), ' ', button('Abrir', () => review(p.id), 'ghost', 'Abrindo…')))]),
+      ...(picks.length ? [button('Publicar selecionadas', async () => {
+        const ids = picks.filter((p) => p.box.checked).map((p) => p.id);
+        if (!ids.length) return warn('Marque pelo menos uma aula.');
+        const { failed } = await api('/drafts/publish', 'POST', { ids });
+        data = await api('/overview');
+        await load();
+        say(failed.length ? `Não publicadas (confira texto, fonte e questões): ${failed.join(', ')}` : 'Aulas publicadas.', failed.length ? 'error' : undefined);
+      }, '', 'Publicando…')] : []), button('Atualizar lista', load, 'ghost'));
+  };
+  const box = el('details', { className: 'card step' }, el('summary', { textContent: 'Aprovar aulas geradas' }), body);
+  box.addEventListener('toggle', () => { if (box.open) load().catch((err) => body.replaceChildren(hint(err.message))); });
+  return box;
 }
 
 function finder(id, t) {
@@ -705,6 +741,11 @@ function generator(id, t) {
   }, 'Enviando…');
   const prompt = run.querySelector('textarea');
   prompt.rows = 10;
+  // fica ao lado do botão de gerar
+  run.querySelector('button:last-of-type').after(' ', button('✨ Criar aula automaticamente', async () => {
+    if (!run.querySelector('[type=checkbox]').checked && (t.content_md || t.questions.length)) return warn('A aula já tem conteúdo. Marque a opção de substituir para continuar.');
+    await background(`/topics/${id}/auto`, { instructions: prompt.value }, async () => { data = await api('/overview'); });
+  }, 'ghost', 'Enviando…'));
   return [run,
     el('div', { className: 'steps-nav' }, button('Usar como modelo desta disciplina', async () => { await api('/prompts', 'PUT', { discipline: t.discipline, instructions: prompt.value, color: t.color ?? '#007a52' }); say('Modelo da disciplina salvo.'); }),
       nav('Voltar ao texto original', () => { prompt.value = t.instructions; }), nav('Apagar instruções', () => { prompt.value = ''; })),
@@ -815,7 +856,7 @@ async function landingEditor(id, auto = false) {
 
 async function home() {
   data = await api('/overview');
-  startTasks({ load: () => api('/ai-tasks'), notify: (t, level) => toast(t, level, { sticky: true }), explain: (m) => ERRORS[m] ?? m });
+  startTasks({ load: () => api('/ai-tasks'), dismiss: (id) => api(id ? `/ai-tasks/${id}` : '/ai-tasks', 'DELETE'), notify: (t, level) => toast(t, level, { sticky: true }), explain: (m) => ERRORS[m] ?? m });
   show();
 }
 

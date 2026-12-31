@@ -1,13 +1,17 @@
 """Busca pedidos no Curso Certo e responde usando o Gemini aberto no Chrome."""
+import base64
 import json
 import os
 import sys
+import tempfile
 import time
 import urllib.request
 
 from playwright.sync_api import sync_playwright
 
-from gemini import GEMINI_URL, detect_model, get_input_box
+from pathlib import Path
+
+from gemini import GEMINI_URL, attach_files, detect_model, get_input_box
 
 SITE = os.environ["SITE_URL"].rstrip("/")
 TOKEN = os.environ["LOCAL_AI_TOKEN"]
@@ -48,7 +52,7 @@ def last_answer(page):
     return last.inner_text()
 
 
-def ask(page, prompt):
+def ask(page, prompt, file=None):
     page.goto(GEMINI_URL, wait_until="domcontentloaded")  # chat limpo a cada pedido
     time.sleep(2)
     check_block(page)
@@ -56,6 +60,13 @@ def ask(page, prompt):
     if box is None:
         raise RuntimeError("campo de texto não encontrado")
     end_code = prompt.rsplit("última linha é ", 1)[-1].strip(" .\n")
+    if file:
+        with tempfile.TemporaryDirectory() as folder:
+            pdf = Path(folder) / "documento.pdf"
+            pdf.write_bytes(base64.b64decode(file))
+            if not attach_files(page, [pdf]):
+                raise RuntimeError("botão de anexar não encontrado")
+            time.sleep(15)  # espera o envio terminar antes de apagar o arquivo
     box.click()
     box.fill(prompt)
     box.press("Enter")
@@ -95,7 +106,7 @@ def main():
                 continue
             print(f"Pedido {job['id']} ({job['task']})...")
             try:
-                text = ask(page, job["prompt"])
+                text = ask(page, job["prompt"], job.get("file"))
                 api(f"/{job['id']}/result", {"text": text})
                 print(f"  respondido ({detect_model(page)})")
             except Blocked as err:

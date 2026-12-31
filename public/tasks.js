@@ -2,12 +2,12 @@
 const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const STATUS = { queued: 'Na fila', running: 'Executando', done: 'Concluída', error: 'Falhou' };
 const callbacks = new Map();
-let load, notify, explain, timer, box, panel, toggle, seen;
+let dismiss, load, notify, explain, timer, box, panel, toggle, seen;
 
 export function startTasks(options) {
-  ({ load, notify, explain } = options);
+  ({ load, notify, explain, dismiss } = options);
   if (box) return refresh();
-  toggle = make('button', { type: 'button', textContent: 'Tarefas de IA', onclick: () => { panel.hidden = !panel.hidden; } });
+  toggle = make('button', { type: 'button', className: 'task-toggle', textContent: '✨', title: 'Tarefas de IA', onclick: () => { panel.hidden = !panel.hidden; } });
   panel = make('div', { className: 'card task-panel', hidden: true });
   box = document.body.appendChild(make('div', { className: 'task-box' }, panel, toggle));
   return refresh();
@@ -37,10 +37,15 @@ export async function refresh() {
       callbacks.delete(t.id);
     }
     for (const t of open) seen.add(t.id);
-    toggle.textContent = active ? `⏳ Tarefas de IA (${active})` : 'Tarefas de IA';
+    toggle.replaceChildren(active ? '⏳' : '✨', ...(active ? [make('span', { textContent: active })] : []));
+    toggle.setAttribute('aria-label', `Tarefas de IA${active ? `: ${active} em andamento` : ''}`);
+    const close = (id) => async () => { await dismiss(id); await refresh(); };
+    const finished = tasks.some((t) => !open.includes(t));
     panel.replaceChildren(make('h3', { textContent: 'Tarefas de IA' }),
+      ...(finished ? [make('button', { type: 'button', className: 'ghost', textContent: 'Limpar concluídas', onclick: close() })] : []),
       ...(auto.lessons || auto.preparing ? [make('p', { className: 'muted', textContent: `Geração automática: ${auto.lessons} aula(s) na fila e ${auto.preparing} em preparação.` })] : []),
       ...(tasks.length ? tasks.map((t) => make('div', { className: `task ${t.status} ${t.level ?? ''}` }, make('b', { textContent: t.label }),
+        ...(open.includes(t) ? [] : [make('button', { type: 'button', className: 'task-close', textContent: '×', ariaLabel: 'Fechar tarefa', onclick: close(t.id) })]),
         make('small', { textContent: `${STATUS[t.status]} · ${new Date(t.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}${t.message ? ` · ${explain(t.message)}` : ''}` })))
         : [make('p', { className: 'muted', textContent: 'Nenhuma tarefa ainda.' })]));
   } catch { /* sem conexão: tenta de novo */ }
