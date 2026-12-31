@@ -19,7 +19,7 @@ import { createGemini, retryBusy } from '../services/geminiClient.js';
 import { r2Origin, r2Url } from '../services/r2.js';
 import * as prompts from '../repositories/promptRepository.js';
 import * as settings from '../repositories/settingsRepository.js';
-import { splitSyllabus, searchSources, autoLesson } from '../services/autoLessons.js';
+import { splitSyllabus, searchSources, autoLesson, wakeAuto } from '../services/autoLessons.js';
 import { pool } from '../db/pool.js';
 import { reviewTopic as peerReview, lastReview } from '../services/peerReview.js';
 import { report } from '../repositories/metricsRepository.js';
@@ -61,6 +61,8 @@ import * as local from '../services/localAi.js';
 import { adminRefunds } from './refunds.js';
 
 export const admin = Router();
+// qualquer alteração no painel acorda a fila automática
+admin.use((req, _res, next) => { if (req.method !== 'GET') wakeAuto(); next(); });
 admin.use(auth(), (req, _res, next) => { if (!req.isAdmin) throw new HttpError(403, 'forbidden'); next(); });
 admin.use('/refunds', adminRefunds);
 admin.get('/overview', route(async () => ({ ...(await repo.overview()), reviews: Object.fromEntries((await pool.query('SELECT topic_id, jsonb_array_length(issues) AS n FROM topic_reviews WHERE issues IS NOT NULL')).rows.map((r) => [r.topic_id, r.n])), ai: { model: await settings.savedModel(), models: s.MODELS, fallback: env.GEMINI_MODEL } })));
@@ -251,7 +253,7 @@ admin.post('/jobs', async (req, _res, next) => {
   throw new HttpError(409, 'coverage_missing');
 });
 admin.get('/ai-routing', async (_req, res) => res.json({ config: await local.config(), tasks: local.TASKS, apiOnly: local.API_ONLY, models: s.MODELS,
-  state: await local.state(), online: await local.online(), token: (process.env.LOCAL_AI_TOKEN ?? '').length >= 32 }));
+  state: await local.state(), online: local.online(), token: (process.env.LOCAL_AI_TOKEN ?? '').length >= 32 }));
 admin.put('/ai-routing', async (req, res) => {
   const b = req.body ?? {};
   const via = (v) => (['api', 'local'].includes(v) ? v : '');

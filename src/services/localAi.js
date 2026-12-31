@@ -15,16 +15,38 @@ export async function query(sql, args) {
   if (!process.env.DATABASE_URL) return [];
   try { return (await (await import('../db/pool.js')).pool.query(sql, args)).rows; } catch { return []; }
 }
-const read = async (key) => { const v = (await query('SELECT value FROM app_settings WHERE key = $1', [key]))[0]?.value; return v ? JSON.parse(v) : null; };
-const write = (key, value) => query('INSERT INTO app_settings (key, value) VALUES ($1,$2) ON CONFLICT (key) DO UPDATE SET value = $2, updated_at = now()', [key, JSON.stringify(value)]);
+const memory = new Map();
+const read = async (key) => {
+  if (memory.has(key)) return memory.get(key);
+  const rows = await query('SELECT value FROM app_settings WHERE key = $1', [key]);
+  const value = rows[0]?.value ? JSON.parse(rows[0].value) : null;
+  if (process.env.DATABASE_URL && rows.length) memory.set(key, value);
+  return value;
+};
+const write = async (key, value) => {
+  memory.set(key, value);
+  await query('INSERT INTO app_settings (key, value) VALUES ($1,$2) ON CONFLICT (key) DO UPDATE SET value = $2, updated_at = now()', [key, JSON.stringify(value)]);
+};
+// pedidos ao PC também em memória: o agente pergunta a cada poucos segundos sem tocar no banco
+const jobs = new Map();
+let seen = 0;
+let sequence = 0;
+export function takeJob() {
+  const job = [...jobs.values()].find((j) => !j.taken);
+  if (!job) return null;
+  job.taken = true;
+  return { id: job.id, task: job.task, prompt: job.prompt, file: job.file?.toString('base64') ?? null };
+}
+export function answerJob(id, { text, error }) {
+  jobs.get(id)?.done({ status: error ? 'error' : 'done', result: String(text ?? ''), error: error ? String(error).slice(0, 300) : null });
+}
 
 export const config = async () => ({ via: 'api', tasks: {}, ...(await read('ai_routing')) });
 export const saveConfig = (value) => write('ai_routing', value);
 export const state = async () => ({ fails: 0, tripped: false, reason: '', ...(await read('ai_local_state')) });
 export const resetState = () => write('ai_local_state', { fails: 0, tripped: false, reason: '' });
-export const touch = () => write('ai_local_seen', Date.now());
-export const online = async () => Date.now() - ((await read('ai_local_seen')) ?? 0) < 90_000;
-
+export const touch = () => { seen = Date.now(); };
+export const online = () => Date.now() - seen < 90_000;
 export const available = async () => !(await state()).tripped && online();
 
 export async function routeFor(task) {
@@ -79,23 +101,20 @@ export function approve(raw, { prompt, start, end, check }) {
   return text;
 }
 
-async function run(task, text, file = null) {
-  const [job] = await query('INSERT INTO local_ai_jobs (task, prompt, file) VALUES ($1,$2,$3) RETURNING id', [task, text, file]);
-  if (!job) return null;
-  const deadline = Date.now() + WAIT_MS;
-  try {
-    while (Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 2000));
-      const [row] = await query('SELECT status, result, error FROM local_ai_jobs WHERE id = $1', [job.id]);
-      if (row?.status === 'done' || row?.status === 'error') return row;
-      if (!(await online())) break;
-    }
-    return { status: 'error', error: 'o agente não respondeu a tempo' };
-  } finally { await query('DELETE FROM local_ai_jobs WHERE id = $1', [job.id]); }
+function run(task, prompt, file = null) {
+  const id = (sequence += 1);
+  const started = Date.now();
+  return new Promise((resolve) => {
+    const finish = (out) => { clearInterval(watch); jobs.delete(id); resolve(out); };
+    const watch = setInterval(() => {
+      if (!online() || Date.now() - started > WAIT_MS) finish({ status: 'error', error: 'o agente não respondeu a tempo' });
+    }, 5000);
+    jobs.set(id, { id, task, prompt, file, done: finish });
+  });
 }
 
 export async function askLocal(task, body, check) {
-  if ((await state()).tripped || !(await online())) return null;
+  if ((await state()).tripped || !online()) return null;
   // para ler PDF digitalizado o agente anexa o próprio arquivo no chat
   const pdf = task === 'ocr' && body.contents[0].parts.find((p) => p.inlineData);
   const file = pdf ? Buffer.from(pdf.inlineData.data, 'base64') : null;
@@ -107,7 +126,6 @@ export async function askLocal(task, body, check) {
     const [start, end] = [`INICIO-${code}`, `FIM-${code}`];
     const fix = why ? `\n\nA resposta anterior foi recusada: ${why}. Corrija.` : '';
     const row = await run(task, wrap(prompt + fix, start, end), file);
-    if (!row) return null;
     if (row.status === 'error') {
       if (row.error?.startsWith('bloqueio')) { await trip(row.error); return null; }
       why = row.error;

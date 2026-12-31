@@ -38,8 +38,14 @@ export async function ensureChunks(topicId) {
 }
 
 // fontes prontas para o prompt: as divididas viram texto com [cID]; material grande é cortado pelos trechos menos ligados ao tema
+// geração, plano e revisão usam as mesmas fontes em seguida: não baixa tudo de novo se nada mudou
+const recent = new Map();
 export async function labeledSources(topicId) {
   await ensureChunks(topicId);
+  const { rows: [{ stamp }] } = await pool.query(`SELECT md5(concat_ws('|', t.title, string_agg(s.id || ':' || md5(s.data) || ':' || (SELECT count(*) FROM source_chunks c WHERE c.source_id = s.id), ',' ORDER BY s.id))) AS stamp
+    FROM topics t LEFT JOIN lesson_sources s ON (s.topic_id = t.id OR s.discipline = t.discipline) AND s.data IS NOT NULL WHERE t.id = $1 GROUP BY t.id`, [topicId]);
+  const hit = recent.get(topicId);
+  if (hit?.stamp === stamp) return hit.value;
   const rows = (await pool.query(`SELECT s.id AS source_id, s.title, s.mime, CASE WHEN c.id IS NULL THEN s.data END AS data, c.id, c.page, c.content,
       ts_rank(to_tsvector('portuguese', coalesce(c.content, '')), replace(plainto_tsquery('portuguese', t.title)::text, '&', '|')::tsquery) AS rank
     FROM lesson_sources s JOIN topics t ON t.id = s.topic_id OR t.discipline = s.discipline LEFT JOIN source_chunks c ON c.source_id = s.id
@@ -55,5 +61,11 @@ export async function labeledSources(topicId) {
       out.set(r.source_id, s);
     }
   }
-  return [...out.values()];
+  const value = [...out.values()];
+  // guarda pouco: o servidor tem só 512 MB
+  if (value.reduce((n, s) => n + s.data.length, 0) < 2_000_000) {
+    recent.set(topicId, { stamp, value });
+    if (recent.size > 3) recent.delete(recent.keys().next().value);
+  }
+  return value;
 }

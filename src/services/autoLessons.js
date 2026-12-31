@@ -155,21 +155,37 @@ async function step(enqueue) {
         await pool.query(`UPDATE auto_queue SET last_error = $2, attempts = attempts - $3::int, next_at = now() + interval '30 minutes' WHERE topic_id = $1`,
           [item.topic_id, String(err.message).slice(0, 300), [429, 503].includes(err.status) ? 1 : 0]);
       }
-      return;
+      return true;
     }
   }
-  if (await reviewNext()) return;
+  if (await reviewNext()) return true;
   const model = await currentModel();
   await createWorker({ repo: jobs, model, intervalMs: env.GEMINI_MIN_INTERVAL_MS, log: logger,
     generate: createGemini({ apiKey: env.GEMINI_API_KEY, model, task: 'aula' }) })(Date.now() + 60_000);
+}
+
+// sem trabalho, a fila dorme e não consulta o banco (que assim pode suspender)
+const IDLE_MS = 6 * 3600_000;
+let sleepUntil = 0;
+export const wakeAuto = () => { sleepUntil = 0; };
+async function nextDue() {
+  const { rows } = await pool.query(`SELECT LEAST(
+    (SELECT min(next_at) FROM auto_queue WHERE attempts < 4 AND NOT held),
+    (SELECT min(CASE WHEN status = 'running' THEN locked_at + interval '30 minutes' ELSE next_run_at END) FROM generation_jobs WHERE status IN ('pending','retry','running'))) AS due`);
+  return rows[0].due ? rows[0].due.getTime() : Date.now() + IDLE_MS;
 }
 
 export function startAuto(enqueue) {
   if (!env.GEMINI_API_KEY) return;
   let busy = false;
   setInterval(async () => {
-    if (busy) return;
+    if (busy || Date.now() < sleepUntil) return;
     busy = true;
-    try { await step(enqueue); } catch (err) { logger.error({ err }, 'fila automática'); } finally { busy = false; }
+    try {
+      sleepUntil = Infinity; // um pedido feito durante a rodada volta a zerar
+      const worked = await step(enqueue);
+      const due = worked ? 0 : await nextDue();
+      if (sleepUntil === Infinity) sleepUntil = Math.min(due, Date.now() + IDLE_MS);
+    } catch (err) { sleepUntil = Date.now() + 10 * 60_000; logger.error({ err }, 'fila automática'); } finally { busy = false; }
   }, 45_000).unref();
 }
