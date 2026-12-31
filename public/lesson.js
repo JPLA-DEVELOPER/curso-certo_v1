@@ -18,7 +18,7 @@ export function mountLesson(lesson, { questions = [], card, conclude }) {
     nav.append(dot[name]);
   });
   const mode = el('div', { className: 'mode tabs' });
-  for (const [label, compact] of [['Aula', false], ['Resumo', true]]) {
+  for (const [label, compact] of [['Aula completa', false], ['Versão resumida', true]]) {
     const b = el('button', { type: 'button', textContent: label });
     b.setAttribute('aria-pressed', !compact);
     b.onclick = () => { lesson.classList.toggle('compact', compact); for (const x of mode.children) x.setAttribute('aria-pressed', x === b); };

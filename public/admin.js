@@ -6,8 +6,16 @@ const out = document.querySelector('#out');
 const say = (t, type = 'ok') => toast(t, type);
 import { startTasks, watch } from './tasks.js';
 const warn = (t) => { toast(t, 'warn'); };
-const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
-const ERRORS = { coverage_missing: 'As fontes gerais não cobrem esta aula. Adicione fontes específicas. Os itens em falta estão em Aulas, na geração em lote.', ai_quota: 'O limite de pedidos deste modelo foi atingido (por minuto ou por dia). Aguarde alguns minutos; se continuar, tente amanhã. Na busca de fontes, o modelo vem da variável SEARCH_MODEL.', no_citations: 'Esta aula não tem fontes citadas. Adicione as referências manualmente.', references_failed: 'Não foi possível sugerir as referências.', not_approved: 'Revise e salve a aula antes de gerar os flashcards.', cards_failed: 'Não foi possível gerar os flashcards. Tente de novo.', review_key: 'Falta a variável GEMINI_API_KEY no servidor.', review_failed: 'A revisão falhou. Confira se a aula tem texto e tente de novo.', search_failed: 'Não foi possível concluir a busca. Confira o modelo de busca (SEARCH_MODEL) e tente de novo.', ai_busy: 'A IA está sobrecarregada agora. Aguarde alguns minutos e tente de novo, ou escolha outro modelo.', not_found: 'Item não encontrado ou não pode ser excluído nesta situação.', no_notice: 'Anexe o PDF do edital ao concurso primeiro.', locked: 'Acesso negado.', forbidden: 'Esta conta não tem permissão de administrador.', page_failed: 'A IA não conseguiu gerar a página. Tente de novo ou preencha à mão.', has_sales: 'Não dá para excluir: há vendas ou pedidos ligados. Despublique em vez de excluir.', invalid_source: 'Não consegui ler esse link. Use um endereço https público, ou envie o PDF ou cole o texto.', no_sources: 'Adicione pelo menos uma fonte antes de gerar.', sources_too_big: 'Os PDFs somam mais de 14 MB. Remova algum.', gemini_missing: 'Crie a variável GEMINI_API_KEY no Render.', gemini_config: 'O Gemini recusou a chamada. Confira a chave e o modelo.', invalid_youtube: 'Link do YouTube não reconhecido.', storage_missing: 'Sem o R2 configurado, o limite é 8 MB. Para vídeos, use um link do YouTube.', invalid_credentials: 'E-mail ou senha incorretos.', rate_limited: 'Muitas tentativas. Aguarde alguns minutos.', not_allowed: 'Ação não permitida. Para publicar, a aula precisa ter pelo menos uma questão; para excluir uma questão, a aula precisa estar despublicada.', invalid_pdf: 'O arquivo não é um PDF válido.', unpublish_first: 'Despublique a aula antes de gerar de novo.' };
+const el = (tag, props = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (key.startsWith('aria-') || key.startsWith('data-')) e.setAttribute(key, value);
+    else e[key] = value;
+  }
+  e.append(...kids);
+  return e;
+};
+const ERRORS = { coverage_missing: 'As fontes gerais não cobrem esta aula. Adicione fontes específicas. Os itens em falta estão em Aulas, na geração em lote.', ai_quota: 'O limite de pedidos deste modelo foi atingido (por minuto ou por dia). Aguarde alguns minutos; se continuar, tente amanhã. Na busca de fontes, o modelo vem da variável SEARCH_MODEL.', no_citations: 'Esta aula não tem fontes citadas. Adicione as referências manualmente.', references_failed: 'Não foi possível sugerir as referências.', not_approved: 'Revise e salve a aula antes de gerar os flashcards.', cards_failed: 'Não foi possível gerar os flashcards. Tente de novo.', review_key: 'Falta a variável GEMINI_API_KEY no servidor.', review_failed: 'A revisão falhou. Confira se a aula tem texto e tente de novo.', search_failed: 'Não foi possível concluir a busca. Confira o modelo de busca (SEARCH_MODEL) e tente de novo.', ai_busy: 'A IA está sobrecarregada agora. Aguarde alguns minutos e tente de novo, ou escolha outro modelo.', not_found: 'Item não encontrado ou não pode ser excluído nesta situação.', no_notice: 'Anexe o PDF do edital ao concurso primeiro.', locked: 'Acesso negado.', forbidden: 'Esta conta não tem permissão de administrador.', page_failed: 'A IA não conseguiu gerar a página. Tente de novo ou preencha à mão.', has_sales: 'Não dá para excluir: há vendas ou pedidos ligados. Despublique em vez de excluir.', invalid_source: 'Não consegui ler esse link. Use um endereço https público, ou envie o PDF ou cole o texto.', no_sources: 'Adicione pelo menos uma fonte antes de gerar.', sources_too_big: 'Os PDFs somam mais de 14 MB. Remova algum.', gemini_missing: 'Crie a variável GEMINI_API_KEY no Render.', gemini_config: 'O Gemini recusou a chamada. Confira a chave e o modelo.', invalid_youtube: 'Link do YouTube não reconhecido.', storage_missing: 'Sem o R2 configurado, o limite é 8 MB. Para vídeos, use um link do YouTube.', invalid_credentials: 'E-mail ou senha incorretos.', rate_limited: 'Muitas tentativas. Aguarde alguns minutos.', not_allowed: 'Ação não permitida. Para publicar, a aula precisa ter pelo menos uma questão; para excluir uma questão, a aula precisa estar despublicada.', invalid_pdf: 'O arquivo não é um PDF válido.', unpublish_first: 'Despublique a aula antes de gerar de novo ou reparar o layout.', layout_quality: 'A aula tem falhas graves de layout. Abra a qualidade do layout, repare ou corrija antes de publicar.', layout_repair_failed: 'O reparo não melhorou o layout e nada foi salvo. Confira os apontamentos e tente corrigir manualmente.' };
 
 async function request(path, method = 'GET', body) {
   let res;
@@ -45,6 +53,7 @@ function form(fields, label, submit, wait = 'Salvando…') {
   let group = f;
   for (const item of fields) {
     if (item.section) { group = el('fieldset', {}, el('legend', { textContent: item.section })); f.append(group); continue; }
+    if (item.node) { group.append(item.node); continue; }
     const [name, text, type = 'text', value = '', { ph, help, extra = {} } = {}] = item;
     const id = `f${++uid}`;
     const input = Array.isArray(type) ? el('select', { name, id }, ...type.map(([v, t]) => el('option', { value: v, textContent: t })))
@@ -128,7 +137,7 @@ const editing = (item, title) => el('h2', { textContent: item.id ? `Editando: ${
 const cancel = (item) => (item.id ? [nav('Cancelar edição', () => show())] : []);
 const JOB = { pending: 'Na fila', retry: 'Vai tentar de novo', running: 'Gerando agora', done: 'Concluída', failed: 'Falhou' };
 const ORDER = { pending: 'Aguardando pagamento', paid: 'Pago', expired: 'Expirado', cancelled: 'Cancelado', refunded: 'Estornado' };
-let examFilter = '';
+let examFilter = '', lessonSearch = '', lessonDiscipline = '', lessonRole = '', lessonStatus = '', lessonSection = 'producao', currentReviewId = null;
 // mesma numeração do aluno: só publicadas, comuns + as do cargo (aula comum pode variar entre cargos: "2/3")
 const lessonNo = (x) => {
   const ids = x.role_id ? [x.role_id] : data.roles.filter((r) => r.exam_id === x.exam_id).map((r) => r.id);
@@ -143,11 +152,28 @@ const bars = (title, items) => {
 };
 const views = {
   'Visão geral'() {
+    const drafts = data.topics.filter((t) => !t.published && t.has_content).length;
+    const failed = data.jobs.filter((j) => j.status === 'failed').length;
+    const pendingOrders = data.orders.filter((o) => o.status === 'pending').length;
+    const unpublished = data.exams.filter((e) => !e.published).length;
+    const tasks = [
+      [data.pending_refunds ?? 0, 'reembolso(s) aguardando confirmação', 'Reembolsos', 'Conferir reembolsos'],
+      [drafts, 'aula(s) em rascunho aguardando revisão', 'Aulas', 'Revisar aulas'],
+      [failed, 'geração(ões) por IA com falha', 'Gerações por IA', 'Ver falhas'],
+      [pendingOrders, 'pedido(s) aguardando pagamento', 'Vendas', 'Ver vendas'],
+      [unpublished, 'concurso(s) ainda fora do site', 'Concursos', 'Ver concursos'],
+    ].filter(([count]) => count > 0);
+    const queue = el('section', { className: 'card action-queue' }, el('h2', { textContent: 'Precisa de você' }),
+      ...(tasks.length ? tasks.map(([count, label, target, action]) => el('div', { className: 'row' },
+        el('span', { className: 'grow' }, el('b', { textContent: String(count) }), ` ${label}`),
+        nav(action, () => { tab = target; show(); }, '')))
+        : [hint('Nenhuma pendência importante agora. Bom trabalho!')]));
     const box = el('div', {}, el('p', { className: 'wait', textContent: 'Carregando os números…' }));
     api('/dashboard').then(({ totals: t, sales, top }) => box.replaceChildren(el('div', { className: 'grid facts' },
       ...[['Receita total', brl(t.revenue)], ['Vendas pagas', t.paid], ['Pix aguardando pagamento', t.pending], ['Alunos e usuários', t.users], ['Concursos no site', t.exams], ['Aulas publicadas', t.lessons], ['Aulas em rascunho', t.drafts], ['Gerações por IA com falha', t.failed]]
-        .map(([label, value]) => el('div', { className: 'card' }, el('small', { textContent: label }), el('br'), el('b', { textContent: value })))), bars('Receita dos últimos 30 dias', sales), bars('Cargos mais vendidos', top)));
-    return [box];
+        .map(([label, value]) => el('div', { className: 'card' }, el('small', { textContent: label }), el('br'), el('b', { textContent: value })))), bars('Receita dos últimos 30 dias', sales), bars('Cargos mais vendidos', top)))
+      .catch((err) => box.replaceChildren(hint(err.message)));
+    return [el('h1', { textContent: 'Visão geral' }), queue, box];
   },
   Métricas() {
     try { localStorage.setItem('cc-notrack', '1'); } catch { /* sem armazenamento */ }
@@ -282,24 +308,65 @@ const views = {
     roles();
 
     const listBox = el('div');
+    const count = el('p', { className: 'muted', role: 'status' });
+    const plain = (value) => String(value ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
     const draw = () => {
-      const shown = data.topics.filter((x) => !examFilter || String(x.exam_id) === String(examFilter));
+      const term = plain(lessonSearch.trim());
+      const shown = data.topics.filter((x) => (!examFilter || String(x.exam_id) === String(examFilter))
+        && (!lessonDiscipline || x.discipline === lessonDiscipline)
+        && (!lessonRole || (lessonRole === 'common' ? !x.role_id : String(x.role_id) === String(lessonRole)))
+        && (!lessonStatus || (lessonStatus === 'published' ? x.published : lessonStatus === 'review' ? !x.published && x.has_content : lessonStatus === 'empty' ? !x.published && !x.has_content : x.is_free_sample))
+        && (!term || plain(`${x.title} ${x.discipline} ${examName(x.exam_id)} ${roleName(x.role_id)}`).includes(term)));
+      count.textContent = `${shown.length} de ${data.topics.length} aula(s) encontrada(s).`;
       const groups = [...Map.groupBy(shown, (x) => `${x.exam_id}|${x.discipline}`).values()];
       listBox.replaceChildren(...(groups.length ? groups.map((items) => el('section', { className: 'card' },
         el('h3', { textContent: `${items[0].discipline} · ${examName(items[0].exam_id)}` }),
         ...rows(items.map((x) => [el('span', { className: 'grow' }, el('b', { textContent: `${x.published ? `${lessonNo(x)}. ` : ''}${x.title}` }), topicStatus(x),
           el('small', { className: 'muted', textContent: ` ${roleName(x.role_id)}${x.published && x.published_at ? ` · postada em ${date(x.published_at)}` : ''}${x.is_free_sample ? ' · amostra grátis' : ''}` })),
-          button('Conteúdo e publicação', () => review(x.id), '', 'Abrindo…'), button('Editar dados', () => show(x)),
-          remove(`/topics/${x.id}`, `Excluir a aula "${x.title}"? Questões, materiais e o progresso dos alunos nela serão apagados.`)])))) : [el('p', { className: 'card muted', textContent: 'Nenhuma aula cadastrada neste concurso.' })]));
+          button('Conteúdo e publicação', () => review(x.id), '', 'Abrindo…'), button('Editar dados', () => { lessonSection = 'nova'; show(x); }),
+          remove(`/topics/${x.id}`, `Excluir a aula "${x.title}"? Questões, materiais e o progresso dos alunos nela serão apagados.`)])))) : [el('p', { className: 'card muted', textContent: 'Nenhuma aula encontrada com esses filtros.' })]));
     };
-    const filter = el('select', {}, ...[['', 'Todos os concursos'], ...examOptions()].map(([value, textContent]) => el('option', { value, textContent })));
-    filter.value = String(examFilter);
-    filter.onchange = () => { examFilter = filter.value; draw(); };
+    const select = (label, values, value, onChange) => {
+      const input = el('select', {}, ...values.map(([v, textContent]) => el('option', { value: v, textContent })));
+      input.value = String(value);
+      input.onchange = () => { onChange(input.value); draw(); };
+      return wrap(label, input);
+    };
+    const search = el('input', { type: 'search', value: lessonSearch, placeholder: 'Título, disciplina ou cargo' });
+    search.oninput = () => { lessonSearch = search.value; draw(); };
+    const disciplines = [...new Set(data.topics.map((x) => x.discipline))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    const filters = el('section', { className: 'card filters admin-filters', 'aria-label': 'Filtros das aulas' },
+      wrap('Buscar aula', search),
+      select('Concurso', [['', 'Todos os concursos'], ...examOptions()], examFilter, (v) => { examFilter = v; }),
+      select('Disciplina', [['', 'Todas as disciplinas'], ...disciplines.map((d) => [d, d])], lessonDiscipline, (v) => { lessonDiscipline = v; }),
+      select('Cargo', [['', 'Todos os cargos'], ['common', 'Comum a todos os cargos'], ...roleOptions()], lessonRole, (v) => { lessonRole = v; }),
+      select('Situação', [['', 'Todas as situações'], ['published', 'Publicadas'], ['review', 'Aguardando revisão'], ['empty', 'Sem conteúdo'], ['free', 'Amostras grátis']], lessonStatus, (v) => { lessonStatus = v; }),
+      nav('Limpar filtros', () => { examFilter = lessonSearch = lessonDiscipline = lessonRole = lessonStatus = ''; show(t.id ? t : undefined); }));
     draw();
-    return [...(t.id ? [] : [hint('Caminho mais rápido: cadastre as fontes da disciplina, gere as aulas em lote pelo edital e aprove o que ficou pronto. Fontes específicas de cada aula são opcionais.')]),
-      ...(t.id ? [editing(t, t.title), f, ...cancel(t)] : [general(), bulk(), approvals(),
-        el('details', { className: 'card step' }, el('summary', { textContent: '3. Criar uma aula manualmente' }), f)]),
-      el('h2', { textContent: `Aulas cadastradas (${data.topics.length})` }), wrap('Mostrar aulas de', filter), listBox];
+    if (t.id) return [el('h1', { textContent: 'Editar dados da aula' }), editing(t, t.title), f, ...cancel(t)];
+    const drafts = data.topics.filter((x) => !x.published && x.has_content).length;
+    const sections = [
+      ['producao', 'Produção', 0],
+      ['revisao', 'Revisão', drafts],
+      ['aulas', 'Aulas', 0],
+      ['nova', 'Nova aula', 0],
+    ];
+    const subnav = el('nav', { className: 'tabs lesson-sections', 'aria-label': 'Áreas de aulas' }, ...sections.map(([id, label, pending]) => {
+      const b = nav(label, () => { lessonSection = id; show(); });
+      if (pending) b.append(' ', el('span', { className: 'count', textContent: pending, title: `${pending} rascunho(s)` }));
+      b.setAttribute('aria-pressed', lessonSection === id);
+      if (lessonSection === id) b.setAttribute('aria-current', 'page');
+      return b;
+    }));
+    const content = lessonSection === 'revisao'
+      ? [el('h2', { textContent: 'Revisar e aprovar' }), hint('Confira os apontamentos antes de publicar. Aulas sem inconsistências já vêm marcadas.'), approvals(true)]
+      : lessonSection === 'aulas'
+        ? [el('h2', { textContent: `Aulas cadastradas (${data.topics.length})` }), filters, count, listBox]
+        : lessonSection === 'nova'
+          ? [el('h2', { textContent: 'Criar uma aula manualmente' }), hint('Use este caminho para uma aula avulsa. Para várias aulas do edital, use Produção.'), f]
+          : [hint('Caminho mais rápido: cadastre as fontes da disciplina, gere as aulas em lote pelo edital e depois aprove o que ficou pronto em Revisão.'),
+            general(), bulk()];
+    return [el('h1', { textContent: 'Aulas' }), subnav, ...content];
   },
   'Opções das listas'(old = {}) {
     const f = form([['kind', 'Em qual lista', Object.entries(KINDS), old.kind ?? 'role'], ['value', 'Nome da opção', 'text', old.value, { ph: 'Ex.: Fisioterapeuta' }]], old.value ? 'Salvar alteração' : 'Adicionar à lista', async (d) => {
@@ -357,31 +424,99 @@ const views = {
     const search = async (q) => {
       const users = await api(`/users?q=${encodeURIComponent(q)}`);
       result.replaceChildren(list('Resultado', users.map((u) => {
+        const owned = new Set(String(u.access ?? '').split(',').map((v) => v.trim()).filter(Boolean));
+        const ownedNames = [...owned].map((id) => roleName(Number(id)));
         const select = el('select', { ariaLabel: 'Curso (cargo) a liberar ou retirar' }, ...roleOptions().map(([value, textContent]) => el('option', { value, textContent })));
-        const access = (active) => async () => { await api(`/users/${u.id}/access`, 'POST', { roleId: select.value, active }); await search(q); say(active ? 'Curso liberado para o aluno.' : 'Acesso ao curso retirado.'); };
+        const access = (active) => async () => {
+          const role = roleName(Number(select.value));
+          if (active && owned.has(String(select.value))) return warn(`${u.email} já tem acesso a ${role}.`);
+          if (!active && !owned.has(String(select.value))) return warn(`${u.email} não tem acesso a ${role}.`);
+          const question = active
+            ? `Liberar ${role} para ${u.email}, sem pagamento?`
+            : `Retirar o acesso de ${u.email} a ${role}? O aluno deixará de abrir esse curso.`;
+          if (!(await ask(question, active ? 'Liberar curso' : 'Retirar acesso'))) return;
+          await api(`/users/${u.id}/access`, 'POST', { roleId: select.value, active });
+          await search(q);
+          say(active ? 'Curso liberado para o aluno.' : 'Acesso ao curso retirado.');
+        };
         const edit = button('Dados e compras', async () => {
           const orders = await api(`/users/${u.id}/orders`);
           const f = form([['name', 'Nome completo', 'text', u.name, { ph: 'Ex.: Maria da Silva' }], ['phone', 'WhatsApp com DDD', 'text', u.phone, { ph: 'Ex.: (88) 99999-9999' }], ['state', 'Estado', options(UFS, u.state), u.state ?? '']], 'Salvar dados do aluno', async (d) => { await api(`/users/${u.id}`, 'PUT', d); await search(q); say('Dados do aluno salvos.'); });
           result.replaceChildren(nav('‹ Voltar à busca', () => busy(null, '', () => search(q))), el('h2', { textContent: u.email }), f, list('Compras', orders.map((o) => [`${date(o.created_at)} · ${o.role} · ${brl(o.amount_cents)} · ${ORDER[o.status] ?? o.status}`]), 'Nenhuma compra.'));
         }, 'ghost', 'Abrindo…');
         const del = u.role === 'admin' ? [] : [confirmed('Excluir conta', `Excluir a conta de ${u.email}?`, async () => { await api(`/users/${u.id}`, 'DELETE'); await search(q); say('Conta excluída.'); })];
-        return [`${u.name ? `${u.name} · ` : ''}${u.email}${u.phone ? ` · ${u.phone}` : ''}${u.role === 'admin' ? ' (administrador)' : ''}${u.blocked_at ? ' (bloqueado)' : ''}`, select,
+        const identity = el('span', { className: 'grow' }, `${u.name ? `${u.name} · ` : ''}${u.email}${u.phone ? ` · ${u.phone}` : ''}${u.role === 'admin' ? ' (administrador)' : ''}${u.blocked_at ? ' (bloqueado)' : ''}`,
+          el('small', { className: 'muted', textContent: ` Acesso atual: ${ownedNames.length ? ownedNames.join(', ') : 'nenhum curso'}` }));
+        return [identity, select,
           button('Liberar curso', access(true), '', 'Liberando…'), button('Retirar curso', access(false), 'ghost', 'Retirando…'), edit,
-          ...(u.role === 'admin' ? [] : [button(u.blocked_at ? 'Desbloquear login' : 'Bloquear login', async () => { await api(`/users/${u.id}/block`, 'POST', { blocked: !u.blocked_at }); await search(q); say(u.blocked_at ? 'Login liberado.' : 'Login bloqueado.'); })]), ...del];
+          ...(u.role === 'admin' ? [] : [button(u.blocked_at ? 'Desbloquear login' : 'Bloquear login', async () => {
+            const blocked = !u.blocked_at;
+            if (!(await ask(blocked ? `Bloquear o login de ${u.email}? As sessões atuais serão encerradas.` : `Desbloquear o login de ${u.email}?`, blocked ? 'Bloquear login' : 'Desbloquear login'))) return;
+            await api(`/users/${u.id}/block`, 'POST', { blocked });
+            await search(q);
+            say(blocked ? 'Login bloqueado.' : 'Login liberado.');
+          })]), ...del];
       }), 'Nenhum usuário encontrado.'));
     };
     return [form([['q', 'E-mail do aluno', 'search', '', { ph: 'Digite parte do e-mail ou deixe em branco para ver os mais recentes', help: '"Liberar curso" dá acesso sem pagamento. "Bloquear login" impede a pessoa de entrar no site.' }]], 'Buscar aluno', ({ q }) => search(q), 'Buscando…'), result];
   },
 };
 
-function show(item) {
-  const tabs = el('div', { className: 'tabs' }, ...Object.keys(views).map((name) => {
-    const b = nav(name, () => { tab = name; show(); });
-    if (name === tab) b.setAttribute('aria-current', 'page');
-    return b;
-  }));
-  main.replaceChildren(tabs, ...views[tab](item));
+function focusHeading(title) {
+  document.title = `${title} · Administração · Curso Certo`;
   scrollTo(0, 0);
+  const heading = main.querySelector('h1');
+  if (heading) { heading.tabIndex = -1; heading.focus({ preventScroll: true }); }
+}
+function pendingCount(name) {
+  if (!data) return 0;
+  if (name === 'Reembolsos') return data.pending_refunds ?? 0;
+  if (name === 'Aulas') return data.topics.filter((t) => !t.published && t.has_content).length;
+  if (name === 'Gerações por IA') return data.jobs.filter((j) => j.status === 'failed').length;
+  if (name === 'Vendas') return data.orders.filter((o) => o.status === 'pending').length;
+  return 0;
+}
+const NAV_GROUPS = [
+  ['Operação', ['Visão geral', 'Reembolsos', 'Vendas', 'Alunos', 'Métricas']],
+  ['Conteúdo', ['Concursos', 'Cargos e preços', 'Aulas']],
+  ['Inteligência artificial', ['Modelos de IA', 'Gerações por IA']],
+  ['Sistema', ['Opções das listas']],
+];
+const TAB_SLUGS = {
+  'Visão geral': 'visao-geral', Métricas: 'metricas', Reembolsos: 'reembolsos', Concursos: 'concursos',
+  'Cargos e preços': 'cargos-e-precos', Aulas: 'aulas', 'Opções das listas': 'opcoes-das-listas',
+  'Modelos de IA': 'modelos-de-ia', 'Gerações por IA': 'geracoes-por-ia', Vendas: 'vendas', Alunos: 'alunos',
+};
+const slugTab = (slug) => Object.entries(TAB_SLUGS).find(([, value]) => value === slug)?.[0];
+function routeFromHash() {
+  const parts = location.hash.replace(/^#\//, '').split('/').filter(Boolean);
+  const reviewId = parts[0] === 'aulas' && parts[1] === 'aula' && /^\d+$/.test(parts[2] ?? '') ? Number(parts[2]) : null;
+  const editor = parts[0] === 'concursos' && parts[1] === 'pagina' && /^\d+$/.test(parts[2] ?? '')
+    ? { kind: 'exam', id: Number(parts[2]) }
+    : parts[0] === 'cargos-e-precos' && parts[1] === 'vendas' && /^\d+$/.test(parts[2] ?? '')
+      ? { kind: 'landing', id: Number(parts[2]) } : null;
+  return { tab: slugTab(parts[0]) ?? 'Visão geral', reviewId, editor };
+}
+function show(item) {
+  currentReviewId = null;
+  window.onbeforeunload = null;
+  const navigation = el('nav', { className: 'admin-nav', 'aria-label': 'Seções da administração' },
+    ...NAV_GROUPS.map(([group, names]) => el('section', { className: 'admin-nav-group' },
+      el('h2', { textContent: group }),
+      ...names.map((name) => {
+        const count = pendingCount(name);
+        const b = nav(name, () => { tab = name; show(); });
+        if (count) b.append(' ', el('span', { className: 'count', textContent: count, title: `${count} pendência(s)` }));
+        if (name === tab) b.setAttribute('aria-current', 'page');
+        return b;
+      }))));
+  const content = el('section', { className: 'admin-content' }, ...views[tab](item));
+  main.replaceChildren(el('div', { className: 'admin-layout' }, navigation, content));
+  history.replaceState(null, '', `#/${TAB_SLUGS[tab]}`);
+  document.title = `${tab} · Administração · Curso Certo`;
+  scrollTo(0, 0);
+  const heading = content.querySelector('h1, h2');
+  if (heading) { heading.tabIndex = -1; heading.focus({ preventScroll: true }); }
 }
 
 // bloco numerado da tela de conteúdo, com atalho no topo
@@ -395,6 +530,9 @@ const fold = (title, help, ...kids) => {
 const block = fold;
 
 async function review(id) {
+  currentReviewId = Number(id);
+  tab = 'Aulas';
+  history.replaceState(null, '', `#/aulas/aula/${Number(id)}`);
   const t = await api(`/topics/${id}`);
   const text = form([['content_md', 'Texto da aula', 'area', t.content_md, { ph: '## Subtítulo\n\nExplique o assunto aqui.\n\n- item de lista\n**trecho em negrito**', help: 'Use ## para subtítulo, - para item de lista e **texto** para negrito.' }],
     ['source_note', 'Fonte oficial consultada', 'text', t.source_note, { ph: 'Ex.: Lei Orgânica do Município, art. 10 a 15', help: 'Registro interno de onde o conteúdo foi conferido.' }],
@@ -407,12 +545,29 @@ async function review(id) {
     await reload(id);
   });
   required(text, 'content_md', 'source_note');
+  text.id = 'lesson-text-form';
   text.querySelector('textarea').rows = 14;
-  const preview = nav('Ver como o aluno vê', () => {
-    const box = el('div', { className: 'card lesson preview', innerHTML: md(text.querySelector('[name=content_md]').value) });
-    if (t.color) box.style.setProperty('--accent', t.color);
-    main.querySelector('.preview')?.remove();
-    preview.after(box);
+  let dirty = false;
+  text.addEventListener('input', () => {
+    dirty = true;
+    window.onbeforeunload = () => 'Há alterações não salvas nesta aula.';
+  });
+  const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const previewBox = el('section', { className: 'card lesson preview student-preview', hidden: true });
+  const preview = nav('Prévia completa como aluno', () => {
+    if (!previewBox.hidden) { previewBox.hidden = true; preview.textContent = 'Prévia completa como aluno'; return; }
+    const cards = t.flashcards_json ?? [];
+    const refs = t.references_json ?? [];
+    previewBox.innerHTML = `<p class="muted">${esc(t.discipline)}${t.is_free_sample ? ' · Amostra grátis' : ''}</p><h2>${esc(t.title)}</h2>
+      ${md(text.querySelector('[name=content_md]').value)}
+      ${t.files.length ? `<h3>Materiais de apoio</h3><ul>${t.files.map((f) => `<li>${esc(icon(f.mime))}: ${esc(f.title)}</li>`).join('')}</ul>` : ''}
+      ${t.questions.length ? `<h3>Questões (${t.questions.length})</h3>${t.questions.map((q) => `<div class="preview-question"><p><b>${q.num}.</b> ${esc(q.statement)}</p>${q.options ? `<ul>${q.options.map((o) => `<li>${esc(o.key)}) ${esc(o.text)}</li>`).join('')}</ul>` : '<p>Certo ou errado</p>'}</div>`).join('')}` : ''}
+      ${cards.length ? `<h3>Flashcards (${cards.length})</h3>${cards.map((c) => `<details><summary>${esc(c.front)}</summary><p>${esc(c.back)}</p></details>`).join('')}` : ''}
+      ${refs.length ? `<h3>Referências</h3><ul>${refs.map((r) => `<li>${esc([r.author, r.title, r.edition, r.publisher, r.year].filter(Boolean).join('. '))}</li>`).join('')}</ul>` : ''}`;
+    if (t.color) previewBox.style.setProperty('--accent', t.color);
+    previewBox.hidden = false;
+    preview.textContent = 'Fechar prévia';
+    previewBox.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
   const questions = t.questions.map((q) => {
     const box = form([['statement', 'Enunciado', 'area', q.statement], ['answer', 'Resposta correta', (q.options?.map((o) => o.key) ?? ['C', 'E']).map((k) => [k, q.options ? k : k === 'C' ? 'Certo' : 'Errado']), q.answer], ['comment', 'Explicação da resposta', 'area', q.comment, { help: 'O aluno lê esta explicação depois de responder.' }]],
@@ -424,17 +579,64 @@ async function review(id) {
   const blocks = [
     block('1. Fontes', 'Material que a IA lê para escrever a aula: link oficial, texto colado ou PDF.', ...sources(id, t)),
     block('2. Gerar com IA', 'A IA escreve o texto e as questões a partir das fontes. Revise tudo antes de publicar.', ...generator(id, t)),
-    block('3. Texto e publicação', null, text, preview),
+    block('3. Texto e publicação', null, text),
     block('4. Materiais de apoio', 'Vídeos, áudios, PDFs e páginas que o aluno abre dentro da aula.', ...materials(id, t.files)),
     block(`5. Questões (${t.questions.length})`, null, ...questions, el('h3', { textContent: 'Adicionar uma questão' }), newQuestion(id)),
     block('Revisão por outra IA', 'Confere o texto salvo e as questões contra as fontes. Não substitui a sua conferência.', peer(id, t, text)),
   ];
-  const shortcuts = el('div', { className: 'steps-nav' }, ...['Fontes', 'Gerar com IA', 'Texto e publicação', 'Materiais', 'Questões'].map((name, i) => nav(name, () => (blocks[i].open = true) && blocks[i].scrollIntoView({ behavior: 'smooth' }))));
-  main.replaceChildren(nav('‹ Voltar para as aulas', () => { tab = 'Aulas'; show(); }),
+  const reviewIssues = data.reviews?.[t.id];
+  const checklistItems = [
+    [t.sources.length > 0, t.sources.length ? `${t.sources.length} fonte(s) específica(s)` : 'Fontes específicas (opcional se a disciplina já tem fontes)', 0, true],
+    [Boolean(t.content_md?.trim()), 'Texto da aula preenchido', 2],
+    [Boolean(t.source_note?.trim()), 'Fonte oficial registrada', 2],
+    [t.questions.length > 0, `${t.questions.length} questão(ões) cadastrada(s)`, 4],
+    [(t.flashcards_json ?? []).length > 0, `${(t.flashcards_json ?? []).length} flashcard(s) salvo(s)`, 5, true],
+    [(t.references_json ?? []).length > 0, `${(t.references_json ?? []).length} referência(s) salva(s)`, 5, true],
+    [reviewIssues === 0, reviewIssues === undefined ? 'Revisão por IA ainda não feita' : reviewIssues ? `${reviewIssues} apontamento(s) da revisão por IA` : 'Revisão por IA sem inconsistências', 5, true],
+    [true, t.is_free_sample ? 'Amostra grátis liberada' : 'Amostra grátis não liberada', 2, true],
+  ];
+  const requiredReady = checklistItems.filter(([, , , optional]) => !optional).every(([done]) => done);
+  const checklist = el('section', { className: 'card publish-checklist', 'aria-label': 'Checklist de publicação' },
+    el('div', { className: 'split' }, el('h2', { textContent: 'Checklist de publicação' }),
+      badge(t.published ? 'Publicada' : requiredReady ? 'Pronta para publicar' : 'Faltam itens obrigatórios', t.published || requiredReady ? 'ok' : 'warn')),
+    el('ul', {}, ...checklistItems.map(([done, label, blockIndex, optional]) => el('li', { className: done ? 'done' : 'pending' },
+      el('span', { textContent: `${done ? '✓' : '○'} ${label}${optional ? ' (opcional)' : ''}` }),
+      nav('Abrir', () => { blocks[blockIndex].open = true; blocks[blockIndex].scrollIntoView({ behavior: 'smooth' }); })))));
+  const qualityPanel = el('section', { className: 'card layout-quality', 'aria-label': 'Qualidade do layout da aula' },
+    el('h2', { textContent: 'Qualidade do layout' }), hint('Conferindo etapas, blocos, cobertura e questões…'));
+  api(`/topics/${id}/layout-quality`).then((quality) => {
+    if (!qualityPanel.isConnected) return;
+    const metrics = quality.metrics;
+    qualityPanel.replaceChildren(
+      el('div', { className: 'split' }, el('h2', { textContent: `Qualidade do layout: ${quality.score}/100` }),
+        badge(quality.ready ? 'Pronta pelo layout' : quality.severe ? `${quality.severe} falha(s) grave(s)` : 'Boa, com avisos', quality.ready ? 'ok' : 'warn')),
+      hint(`${quality.version} · ${metrics.words} palavras · leitura de ~${metrics.readingMinutes} min · ${metrics.sections} seção(ões) · ${metrics.blocks} bloco(s) · ${metrics.internalQuestions} pergunta(s) interna(s) · ${metrics.questions} questão(ões)${metrics.citationCoverage === null ? '' : ` · citações em ${metrics.citationCoverage}% dos trechos factuais`}.`),
+      ...(quality.issues.length ? [el('ul', { className: 'quality-issues' }, ...quality.issues.slice(0, 12).map((issue) => el('li', {},
+        badge(issue.severity, issue.severity === 'grave' ? 'warn' : ''), ` ${issue.message} `, el('small', { className: 'muted', textContent: issue.fix }))))]
+        : [hint('Nenhum problema de layout encontrado.')]),
+      ...(quality.coverage.length ? [el('h3', { textContent: 'Cobertura: item/objetivo → seção → questão' }),
+        el('ul', { className: 'quality-coverage' }, ...quality.coverage.map((row) => el('li', {},
+          badge(row.status, row.status === 'coberto' ? 'ok' : 'warn'),
+          ` ${row.item} → ${row.section ?? 'sem seção'}${row.question ? ` → questão ${row.question}` : ''}`)))] : []),
+      ...(t.published ? [hint('Para reparar automaticamente, despublique a aula primeiro.')]
+        : [button('Reparar layout com IA', async () => {
+          await background(`/topics/${id}/layout-repair`, {}, async () => { data = await api('/overview'); await reload(id); });
+        }, '', 'Enviando…')]),
+    );
+  }).catch((err) => { if (qualityPanel.isConnected) qualityPanel.replaceChildren(el('h2', { textContent: 'Qualidade do layout' }), hint(err.message)); });
+  const shortcuts = el('div', { className: 'steps-nav' }, ...['Fontes', 'Gerar com IA', 'Texto e publicação', 'Materiais', 'Questões', 'Revisão e extras'].map((name, i) => nav(name, () => (blocks[i].open = true) && blocks[i].scrollIntoView({ behavior: 'smooth' }))));
+  const back = nav('‹ Voltar para as aulas', async () => {
+    if (dirty && !(await ask('Há alterações não salvas no texto da aula. Voltar mesmo assim?', 'Voltar sem salvar'))) return;
+    tab = 'Aulas';
+    lessonSection = 'aulas';
+    show();
+  });
+  main.replaceChildren(back,
     el('p', { className: 'muted', textContent: `${examName(t.exam_id)} · ${roleName(t.role_id)} · ${t.discipline}` }),
     el('h1', { textContent: t.published ? `Aula ${lessonNo(data.topics.find((x) => x.id === t.id))}: ${t.title}` : `Rascunho: ${t.title}` }),
     el('p', {}, topicStatus({ ...t, has_content: t.content_md }), ...(t.published && t.published_at ? [el('small', { className: 'muted', textContent: ` Postada em ${date(t.published_at)}` })] : [])),
-    shortcuts, ...blocks);
+    checklist, qualityPanel, preview, previewBox, shortcuts, ...blocks);
+  focusHeading(t.title);
 }
 
 // recarrega sem perder o texto ainda não salvo nem a posição na tela
@@ -443,6 +645,7 @@ async function reload(id) {
   const y = window.scrollY;
   await review(id);
   for (const [n, v] of keep) main.querySelector(`[name=${n}]`).value = v;
+  main.querySelector('#lesson-text-form')?.dispatchEvent(new Event('input', { bubbles: true }));
   scrollTo(0, y);
 }
 
@@ -544,7 +747,7 @@ function bulk() {
   return shell;
 }
 
-function approvals() {
+function approvals(open = false) {
   const body = el('div');
   const load = async () => {
     const { drafts } = await api('/drafts');
@@ -562,8 +765,9 @@ function approvals() {
         say(failed.length ? `Não publicadas (confira texto, fonte e questões): ${failed.join(', ')}` : 'Aulas publicadas.', failed.length ? 'error' : undefined);
       }, '', 'Publicando…')] : []), button('Atualizar lista', load, 'ghost'));
   };
-  const box = el('details', { className: 'card step' }, el('summary', { textContent: 'Aprovar aulas geradas' }), body);
+  const box = el('details', { className: 'card step', open }, el('summary', { textContent: 'Aprovar aulas geradas' }), body);
   box.addEventListener('toggle', () => { if (box.open) load().catch((err) => body.replaceChildren(hint(err.message))); });
+  if (open) load().catch((err) => body.replaceChildren(hint(err.message)));
   return box;
 }
 
@@ -753,10 +957,137 @@ function generator(id, t) {
     el('details', { className: 'card' }, el('summary', { textContent: 'Regras fixas que sempre vão junto (não editáveis)' }), el('pre', { textContent: t.format }))];
 }
 
-const pairs = (t) => t.split('\n').filter((l) => l.trim()).map((l) => { const [label, ...v] = l.split(':'); return { label: label.trim(), value: v.join(':').trim() }; });
-const unpairs = (x = []) => x.map((p) => `${p.label}: ${p.value}`).join('\n');
-const syllabus = (t) => t.split(/^## /m).filter((b) => b.trim()).map((b) => { const [discipline, ...topics] = b.split('\n'); return { discipline: discipline.trim(), topics: topics.map((l) => l.replace(/^- /, '').trim()).filter(Boolean) }; });
-const unsyllabus = (x = []) => x.map((d) => `## ${d.discipline}\n${d.topics.map((t) => `- ${t}`).join('\n')}`).join('\n\n');
+
+// ---- editores estruturados: listas com adicionar/remover/reordenar, sem separadores digitados ----
+function structuredList({ title, help = '', items = [], columns, addLabel = 'Adicionar item', empty = 'Nenhum item ainda.' }) {
+  const rowsBox = el('div', { className: 'structured-rows' });
+  const emptyNote = el('p', { className: 'muted structured-empty', textContent: empty });
+  const node = el('section', { className: 'structured-editor', 'aria-label': title },
+    el('div', { className: 'structured-head' }, el('h3', { textContent: title }), ...(help ? [tipEl(help)] : [])),
+    rowsBox, emptyNote);
+  const changed = () => {
+    emptyNote.hidden = rowsBox.children.length > 0;
+    [...rowsBox.children].forEach((row, index) => {
+      row.querySelector('[data-move="up"]').disabled = index === 0;
+      row.querySelector('[data-move="down"]').disabled = index === rowsBox.children.length - 1;
+      row.querySelector('.structured-index').textContent = `${index + 1}.`;
+    });
+    node.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const addRow = (item = {}, focus = false) => {
+    const row = el('div', { className: 'structured-row' });
+    const fields = el('div', { className: 'structured-fields' }, ...columns.map((column) => {
+      const input = column.type === 'area'
+        ? el('textarea', { rows: column.rows ?? 3, value: item[column.key] ?? '', placeholder: column.placeholder ?? '' })
+        : el('input', { type: 'text', value: item[column.key] ?? '', placeholder: column.placeholder ?? '' });
+      input.dataset.key = column.key;
+      if (column.inputMode) input.inputMode = column.inputMode;
+      return wrap(column.label, input);
+    }));
+    const up = nav('↑', () => { row.previousElementSibling?.before(row); changed(); });
+    up.dataset.move = 'up';
+    up.setAttribute('aria-label', `Mover ${title} para cima`);
+    const down = nav('↓', () => { row.nextElementSibling?.after(row); changed(); });
+    down.dataset.move = 'down';
+    down.setAttribute('aria-label', `Mover ${title} para baixo`);
+    const removeRow = nav('Remover', () => { row.remove(); changed(); });
+    removeRow.setAttribute('aria-label', `Remover item de ${title}`);
+    row.append(el('span', { className: 'structured-index', 'aria-hidden': 'true' }), fields,
+      el('div', { className: 'structured-actions' }, up, down, removeRow));
+    rowsBox.append(row);
+    changed();
+    if (focus) row.querySelector('input, textarea')?.focus();
+    return row;
+  };
+  items.forEach((item) => addRow(item));
+  const add = nav(addLabel, () => addRow({}, true), '');
+  add.classList.add('structured-add');
+  node.append(add);
+  changed();
+  return {
+    node,
+    read: () => [...rowsBox.children].map((row) => Object.fromEntries(columns.map((column) => [
+      column.key,
+      row.querySelector(`[data-key="${column.key}"]`).value.trim(),
+    ]))).filter((item) => Object.values(item).some(Boolean)),
+  };
+}
+const textList = ({ title, help, items = [], label = 'Item', placeholder = '', addLabel }) => {
+  const editor = structuredList({
+    title, help, addLabel: addLabel ?? `Adicionar ${label.toLowerCase()}`,
+    items: items.map((value) => ({ value })),
+    columns: [{ key: 'value', label, placeholder }],
+  });
+  return { node: editor.node, read: () => editor.read().map((item) => item.value).filter(Boolean) };
+};
+const pairList = ({ title, help, items = [], labelName, valueName, labelPlaceholder = '', valuePlaceholder = '', addLabel }) => structuredList({
+  title, help, items, addLabel,
+  columns: [
+    { key: 'label', label: labelName, placeholder: labelPlaceholder },
+    { key: 'value', label: valueName, placeholder: valuePlaceholder },
+  ],
+});
+function syllabusEditor(items = []) {
+  const box = el('div', { className: 'structured-rows' });
+  const emptyNote = el('p', { className: 'muted structured-empty', textContent: 'Nenhuma disciplina ainda.' });
+  const node = el('section', { className: 'structured-editor', 'aria-label': 'Conteúdo programático' },
+    el('div', { className: 'structured-head' }, el('h3', { textContent: 'Conteúdo programático' }),
+      tipEl('Uma disciplina por bloco. Dentro dela, adicione cada assunto separadamente.')),
+    box, emptyNote);
+  const changed = () => {
+    emptyNote.hidden = box.children.length > 0;
+    [...box.children].forEach((row, index) => {
+      row.querySelector('[data-move="up"]').disabled = index === 0;
+      row.querySelector('[data-move="down"]').disabled = index === box.children.length - 1;
+    });
+    node.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const addDiscipline = (item = {}, focus = false) => {
+    const title = el('input', { type: 'text', value: item.discipline ?? '', placeholder: 'Ex.: Língua Portuguesa' });
+    title.dataset.key = 'discipline';
+    const topics = textList({
+      title: 'Assuntos', items: item.topics ?? [], label: 'Assunto',
+      placeholder: 'Ex.: Interpretação de texto', addLabel: 'Adicionar assunto',
+    });
+    topics.node.classList.add('structured-nested');
+    const row = el('div', { className: 'structured-row syllabus-row' });
+    const up = nav('↑', () => { row.previousElementSibling?.before(row); changed(); });
+    up.dataset.move = 'up';
+    up.setAttribute('aria-label', 'Mover disciplina para cima');
+    const down = nav('↓', () => { row.nextElementSibling?.after(row); changed(); });
+    down.dataset.move = 'down';
+    down.setAttribute('aria-label', 'Mover disciplina para baixo');
+    const removeRow = nav('Remover disciplina', () => { row.remove(); changed(); });
+    row.append(el('div', { className: 'structured-fields' }, wrap('Disciplina', title), topics.node),
+      el('div', { className: 'structured-actions' }, up, down, removeRow));
+    row._read = () => ({ discipline: title.value.trim(), topics: topics.read() });
+    box.append(row);
+    changed();
+    if (focus) title.focus();
+  };
+  items.forEach((item) => addDiscipline(item));
+  const add = nav('Adicionar disciplina', () => addDiscipline({}, true), '');
+  add.classList.add('structured-add');
+  node.append(add);
+  changed();
+  return {
+    node,
+    read: () => [...box.children].map((row) => row._read())
+      .filter((item) => item.discipline || item.topics.length),
+  };
+}
+function guardUnsaved(formNode, backLabel, backAction) {
+  let dirty = false;
+  formNode.addEventListener('input', () => {
+    dirty = true;
+    window.onbeforeunload = () => 'Há alterações não salvas nesta página.';
+  });
+  return nav(backLabel, async () => {
+    if (dirty && !(await ask('Há alterações não salvas. Voltar mesmo assim?', 'Voltar sem salvar'))) return;
+    window.onbeforeunload = null;
+    backAction();
+  });
+}
 
 // prompt editável: salvar, ver e voltar ao padrão
 async function promptCard(url, title) {
@@ -769,6 +1100,9 @@ async function promptCard(url, title) {
 }
 
 async function pageEditor(id, auto = false) {
+  tab = 'Concursos';
+  currentReviewId = null;
+  history.replaceState(null, '', `#/concursos/pagina/${Number(id)}`);
   const run = async () => {
     const screen = main.firstElementChild;
     let typed = false;
@@ -781,13 +1115,66 @@ async function pageEditor(id, auto = false) {
   const { content, published } = await api(`/exams/${id}/page`);
   const c = content ?? { intro: '', info: [], dates: [], stages: [], roles: [] };
   const roles = data.roles.filter((r) => r.exam_id === id);
-  const fields = [{ section: 'Cargos do edital' },
-    ['all_roles', 'Todos os cargos', 'area', (c.all_roles ?? []).map((r) => [r.title, r.vacancies, r.reserve, r.salary, r.education, r.workload].join(' | ')).join('\n'), { help: 'Um por linha: Cargo | Vagas | Cadastro reserva | Salário | Escolaridade | Carga horária' }],
+
+  const allRoles = structuredList({
+    title: 'Todos os cargos do edital',
+    help: 'Inclua também cargos que você não vende. Cada cargo é um bloco com campos próprios.',
+    items: c.all_roles ?? [], addLabel: 'Adicionar cargo',
+    columns: [
+      { key: 'title', label: 'Cargo', placeholder: 'Ex.: Fiscal de Tributos' },
+      { key: 'vacancies', label: 'Vagas', placeholder: 'Ex.: 10' },
+      { key: 'reserve', label: 'Cadastro reserva', placeholder: 'Ex.: 20' },
+      { key: 'salary', label: 'Salário', placeholder: 'Ex.: R$ 2.500,00' },
+      { key: 'education', label: 'Escolaridade', placeholder: 'Ex.: Ensino médio completo' },
+      { key: 'workload', label: 'Carga horária', placeholder: 'Ex.: 40 horas semanais' },
+    ],
+  });
+  const info = pairList({
+    title: 'Destaques', help: 'Viram os quadros no topo da página.',
+    items: c.info ?? [], labelName: 'Nome', valueName: 'Valor',
+    labelPlaceholder: 'Ex.: Vagas', valuePlaceholder: 'Ex.: 120', addLabel: 'Adicionar destaque',
+  });
+  const dates = pairList({
+    title: 'Cronograma', help: 'A página marca o que já encerrou, está em andamento e é o próximo prazo.',
+    items: c.dates ?? [], labelName: 'Evento', valueName: 'Data ou período',
+    labelPlaceholder: 'Ex.: Inscrições', valuePlaceholder: 'Ex.: 05/01/2027 a 05/02/2027', addLabel: 'Adicionar data',
+  });
+  const stages = textList({
+    title: 'Etapas do concurso', items: c.stages ?? [], label: 'Etapa',
+    placeholder: 'Ex.: Prova objetiva', addLabel: 'Adicionar etapa',
+  });
+  const ruleLists = Object.fromEntries([
+    ['alerts', 'Pontos de atenção', 'O que mais elimina ou prejudica o candidato.', 'Ponto de atenção'],
+    ['rules', 'O que levar e o que não pode', '', 'Regra'],
+    ['approval', 'Critérios de aprovação', '', 'Critério'],
+    ['tiebreak', 'Critérios de desempate', 'Na ordem do edital.', 'Critério'],
+  ].map(([key, title, help, label]) => [key, textList({
+    title, help, items: c[key] ?? [], label, addLabel: `Adicionar ${label.toLowerCase()}`,
+  })]));
+  const roleEditors = new Map(roles.map((r) => {
+    const x = c.roles?.find((y) => String(y.role_id) === String(r.id)) ?? {};
+    return [r.id, {
+      duties: textList({
+        title: 'Atribuições', items: x.duties ?? [], label: 'Atribuição', addLabel: 'Adicionar atribuição',
+      }),
+      tests: structuredList({
+        title: 'Quadro de provas', help: 'Uma disciplina por bloco. Questões, peso e pontos alimentam a fatia da nota.',
+        items: x.tests ?? [], addLabel: 'Adicionar disciplina',
+        columns: [
+          { key: 'discipline', label: 'Disciplina', placeholder: 'Ex.: Língua Portuguesa' },
+          { key: 'questions', label: 'Questões', placeholder: 'Ex.: 10', inputMode: 'decimal' },
+          { key: 'weight', label: 'Peso', placeholder: 'Ex.: 2', inputMode: 'decimal' },
+          { key: 'points', label: 'Pontos', placeholder: 'Ex.: 20', inputMode: 'decimal' },
+        ],
+      }),
+      syllabus: syllabusEditor(x.syllabus ?? []),
+    }];
+  }));
+
+  const fields = [{ section: 'Cargos do edital' }, { node: allRoles.node },
     { section: 'Informações gerais' },
     ['intro', 'Texto de apresentação', 'area', c.intro, { ph: 'Resumo do concurso em 2 ou 3 frases' }],
-    ['info', 'Destaques', 'area', unpairs(c.info), { ph: 'Vagas: 120\nInscrição: R$ 80,00', help: 'Um por linha, no formato "Nome: valor". Viram os quadros no topo da página.' }],
-    ['dates', 'Cronograma', 'area', unpairs(c.dates), { ph: 'Inscrições: 05/01 a 05/02\nProva: 22/03', help: 'Um por linha, no formato "Evento: data".' }],
-    ['stages', 'Etapas do concurso', 'area', c.stages.join('\n'), { ph: 'Prova objetiva\nProva de títulos', help: 'Uma etapa por linha.' }],
+    { node: info.node }, { node: dates.node }, { node: stages.node },
     { section: 'Inscrição e prova' },
     ['reg_period', 'Período de inscrição', 'text', c.registration?.period, { ph: '05/01/2027 a 05/02/2027' }],
     ['reg_site', 'Site de inscrição', 'text', c.registration?.site, { ph: 'https://…' }],
@@ -796,42 +1183,67 @@ async function pageEditor(id, auto = false) {
     ['exam_date', 'Data da prova', 'text', c.exam?.date, { ph: '22/03/2027' }], ['exam_time', 'Horário', 'text', c.exam?.time, { ph: '8h às 12h' }],
     ['exam_duration', 'Duração', 'text', c.exam?.duration, { ph: '4 horas' }], ['exam_place', 'Local', 'text', c.exam?.place],
     { section: 'Regras' },
-    ...[['alerts', 'Pontos de atenção', 'O que mais elimina ou prejudica o candidato.'], ['rules', 'O que levar e o que não pode', ''], ['approval', 'Critérios de aprovação', ''], ['tiebreak', 'Critérios de desempate', 'Na ordem do edital.']]
-      .map(([k, label, help]) => [k, label, 'area', (c[k] ?? []).join('\n'), { help: `${help} Um item por linha.`.trim() }]),
+    ...Object.values(ruleLists).map((editor) => ({ node: editor.node })),
     ['validity', 'Validade do concurso', 'text', c.validity, { ph: '2 anos, prorrogáveis por igual período' }]];
   for (const r of roles) {
-    const x = c.roles.find((y) => String(y.role_id) === String(r.id)) ?? {};
+    const x = c.roles?.find((y) => String(y.role_id) === String(r.id)) ?? {};
+    const editors = roleEditors.get(r.id);
     fields.push({ section: `Cargo: ${r.title}` },
       ...[['vacancies', 'Vagas', 'Ex.: 10'], ['reserve', 'Cadastro reserva', 'Ex.: 20'], ['salary', 'Salário', 'Ex.: R$ 2.500,00'], ['workload', 'Carga horária', 'Ex.: 40 horas semanais'], ['requirements', 'Requisitos', 'Ex.: Ensino médio completo'], ['fee', 'Taxa de inscrição', 'Ex.: R$ 80,00'], ['regime', 'Regime', 'Ex.: Estatutário']].map(([k, label, ph]) => [`${k}_${r.id}`, label, 'text', x[k], { ph }]),
-      [`duties_${r.id}`, 'Atribuições', 'area', (x.duties ?? []).join('\n'), { help: 'Uma por linha.' }],
-      [`tests_${r.id}`, 'Quadro de provas', 'area', (x.tests ?? []).map((t) => [t.discipline, t.questions, t.weight, t.points].join(' | ')).join('\n'), { ph: 'Língua Portuguesa | 10 | 2 | 20', help: 'Uma disciplina por linha: nome | questões | peso | pontos.' }],
-      [`syllabus_${r.id}`, 'Conteúdo programático', 'area', unsyllabus(x.syllabus), { ph: '## Língua Portuguesa\n- Interpretação de texto\n- Crase', help: 'Use "## " antes de cada disciplina e "- " antes de cada assunto.' }]);
+      { node: editors.duties.node }, { node: editors.tests.node }, { node: editors.syllabus.node });
   }
   fields.push({ section: 'Publicação' }, ['published', 'Publicar esta página (conferi com o edital)', 'checkbox', published]);
-  const lines = (t) => t.split('\n').map((l) => l.trim()).filter(Boolean);
-  const table = (t) => lines(t).map((l) => { const [discipline, questions = '', weight = '', points = ''] = l.split('|').map((v) => v.trim()); return { discipline, questions, weight, points }; });
-  const read = (d) => ({ all_roles: lines(d.all_roles).map((l) => { const [title, vacancies = '', reserve = '', salary = '', education = '', workload = ''] = l.split('|').map((v) => v.trim()); return { title, vacancies, reserve, salary, education, workload }; }), registration: { period: d.reg_period, site: d.reg_site, how: d.reg_how, exemption: d.reg_exemption },
+
+  const read = (d) => ({
+    all_roles: allRoles.read(),
+    registration: { period: d.reg_period, site: d.reg_site, how: d.reg_how, exemption: d.reg_exemption },
     exam: { date: d.exam_date, time: d.exam_time, place: d.exam_place, duration: d.exam_duration },
-    alerts: lines(d.alerts), rules: lines(d.rules), approval: lines(d.approval), tiebreak: lines(d.tiebreak), validity: d.validity, intro: d.intro, info: pairs(d.info), dates: pairs(d.dates), stages: d.stages.split('\n').filter((l) => l.trim()),
-    roles: roles.map((r) => ({ role_id: Number(r.id), vacancies: d[`vacancies_${r.id}`], salary: d[`salary_${r.id}`], workload: d[`workload_${r.id}`], requirements: d[`requirements_${r.id}`],
-      reserve: d[`reserve_${r.id}`], fee: d[`fee_${r.id}`], regime: d[`regime_${r.id}`], duties: lines(d[`duties_${r.id}`]), tests: table(d[`tests_${r.id}`]), syllabus: syllabus(d[`syllabus_${r.id}`]) })) });
-  const f = form(fields, 'Salvar página', async (d) => { await api(`/exams/${id}/page`, 'PUT', { content: read(d), published: d.published }); await pageEditor(id); say('Página salva.'); });
-  const preview = el('div');
-  main.replaceChildren(nav('‹ Voltar aos concursos', () => show()), el('h1', { textContent: `Página do concurso: ${data.exams.find((x) => x.id === id)?.title ?? ''}` }),
-    hint(roles.length ? 'Gerar de novo com IA substitui o que foi editado.' : 'Cadastre os cargos e gere de novo para incluir os detalhes de cada um.'),
+    alerts: ruleLists.alerts.read(), rules: ruleLists.rules.read(),
+    approval: ruleLists.approval.read(), tiebreak: ruleLists.tiebreak.read(),
+    validity: d.validity, intro: d.intro, info: info.read(), dates: dates.read(), stages: stages.read(),
+    roles: roles.map((r) => ({
+      role_id: Number(r.id), vacancies: d[`vacancies_${r.id}`], salary: d[`salary_${r.id}`],
+      workload: d[`workload_${r.id}`], requirements: d[`requirements_${r.id}`],
+      reserve: d[`reserve_${r.id}`], fee: d[`fee_${r.id}`], regime: d[`regime_${r.id}`],
+      duties: roleEditors.get(r.id).duties.read(),
+      tests: roleEditors.get(r.id).tests.read(),
+      syllabus: roleEditors.get(r.id).syllabus.read(),
+    })),
+  });
+  const f = form(fields, 'Salvar página', async (d) => {
+    await api(`/exams/${id}/page`, 'PUT', { content: read(d), published: d.published });
+    window.onbeforeunload = null;
+    await pageEditor(id);
+    say('Página salva.');
+  });
+  const esc = (value) => String(value ?? '').replace(/[<>&]/g, '');
+  const preview = el('section', { className: 'card editor-preview', 'aria-label': 'Prévia da página do concurso' },
+    el('h2', { textContent: 'Prévia ao digitar' }), el('div'));
+  const previewBody = preview.lastChild;
+  const drawPreview = () => {
+    const page = read(Object.fromEntries(new FormData(f)));
+    previewBody.innerHTML = overview(page) + roles.map((r) => `<h2>${esc(r.title)}</h2>${roleInfo(page, r.id)}`).join('')
+      || '<p class="muted">Preencha os campos para ver a prévia.</p>';
+  };
+  let previewTimer;
+  f.addEventListener('input', () => { clearTimeout(previewTimer); previewTimer = setTimeout(drawPreview, 250); });
+  const back = guardUnsaved(f, '‹ Voltar aos concursos', () => { tab = 'Concursos'; show(); });
+  main.replaceChildren(back, el('h1', { textContent: `Página do concurso: ${data.exams.find((x) => x.id === id)?.title ?? ''}` }),
+    hint(roles.length ? 'Gerar de novo com IA substitui o que foi editado. A prévia abaixo já mostra as alterações ainda não salvas.' : 'Cadastre os cargos e gere de novo para incluir os detalhes de cada um.'),
     el('div', { className: 'steps-nav' }, content ? confirmed('Gerar de novo com IA', 'Substituir a página atual por um novo rascunho?', run, 'Gerando…') : button('Gerar rascunho com IA', run, '', 'Gerando…'),
-      ...(content ? [nav('Pré-visualizar', () => {
-        const page = read(Object.fromEntries(new FormData(f)));
-        preview.innerHTML = overview(page) + roles.map((r) => `<h2>${r.title.replace(/[<>&]/g, '')}</h2>${roleInfo(page, r.id)}`).join('');
-        preview.scrollIntoView();
-      }), confirmed('Excluir página', 'Excluir a página deste concurso?', async () => { await api(`/exams/${id}/page`, 'DELETE'); await home(); say('Página excluída.'); })] : [])),
+      ...(content ? [nav('Atualizar prévia', drawPreview),
+        confirmed('Excluir página', 'Excluir a página deste concurso?', async () => { await api(`/exams/${id}/page`, 'DELETE'); await home(); say('Página excluída.'); })] : [])),
     f, preview);
+  drawPreview();
   main.append(await promptCard(`/exams/${id}/prompt`, 'Prompt da página do concurso'));
-  scrollTo(0, 0);
+  focusHeading('Página do concurso');
   if (auto) await run();
 }
 
 async function landingEditor(id, auto = false) {
+  tab = 'Cargos e preços';
+  currentReviewId = null;
+  history.replaceState(null, '', `#/cargos-e-precos/vendas/${Number(id)}`);
   const run = async () => {
     const screen = main.firstElementChild;
     let typed = false;
@@ -843,29 +1255,71 @@ async function landingEditor(id, auto = false) {
   };
   const role = await api(`/roles/${id}/page`);
   const c = role.content ?? { headline: '', subheadline: '', benefits: [], faq: [] };
-  const f = form([['headline', 'Título principal', 'text', c.headline, { ph: 'Ex.: Passe no concurso de Sobral' }], ['subheadline', 'Frase de apoio', 'area', c.subheadline, { ph: 'Uma frase que explica o que o curso oferece' }],
-    ['benefits', 'O que o aluno recebe', 'area', c.benefits.join('\n'), { ph: 'Aulas organizadas por disciplina\nQuestões comentadas', help: 'Um benefício por linha.' }],
-    ['faq', 'Perguntas frequentes', 'area', c.faq.map((x) => `${x.q} | ${x.a}`).join('\n'), { ph: 'Como recebo o acesso? | Por e-mail, logo após o pagamento.', help: 'Uma por linha: a pergunta, o símbolo | e a resposta.' }],
-    ['published', 'Publicar esta página (revisei o texto)', 'checkbox', role.published]], 'Salvar página de vendas', async (d) => {
-    const faq = d.faq.split('\n').filter((l) => l.includes('|')).map((l) => { const [q, ...a] = l.split('|'); return { q: q.trim(), a: a.join('|').trim() }; });
-    await api(`/roles/${id}/page`, 'PUT', { published: d.published, content: { headline: d.headline, subheadline: d.subheadline, benefits: d.benefits.split('\n').filter((l) => l.trim()), faq } });
-    await landingEditor(id); say('Página de vendas salva.');
+  const benefits = textList({
+    title: 'O que o aluno recebe', items: c.benefits ?? [], label: 'Benefício',
+    placeholder: 'Ex.: Aulas organizadas por disciplina', addLabel: 'Adicionar benefício',
   });
+  const faq = structuredList({
+    title: 'Perguntas frequentes', help: 'Cada pergunta tem campos próprios para pergunta e resposta.',
+    items: c.faq ?? [], addLabel: 'Adicionar pergunta',
+    columns: [
+      { key: 'q', label: 'Pergunta', placeholder: 'Ex.: Como recebo o acesso?', type: 'area', rows: 2 },
+      { key: 'a', label: 'Resposta', placeholder: 'Ex.: Por e-mail, logo após o pagamento.', type: 'area', rows: 3 },
+    ],
+  });
+  const read = (d) => ({
+    headline: d.headline, subheadline: d.subheadline,
+    benefits: benefits.read(), faq: faq.read(),
+  });
+  const f = form([
+    ['headline', 'Título principal', 'text', c.headline, { ph: 'Ex.: Passe no concurso de Sobral' }],
+    ['subheadline', 'Frase de apoio', 'area', c.subheadline, { ph: 'Uma frase que explica o que o curso oferece' }],
+    { node: benefits.node }, { node: faq.node },
+    ['published', 'Publicar esta página (revisei o texto)', 'checkbox', role.published],
+  ], 'Salvar página de vendas', async (d) => {
+    await api(`/roles/${id}/page`, 'PUT', { published: d.published, content: read(d) });
+    window.onbeforeunload = null;
+    await landingEditor(id);
+    say('Página de vendas salva.');
+  });
+  const esc = (value) => String(value ?? '').replace(/[&<>\"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', "'": '&#39;' }[ch]));
+  const preview = el('section', { className: 'card editor-preview', 'aria-label': 'Prévia da página de vendas' },
+    el('h2', { textContent: 'Prévia ao digitar' }), el('div'));
+  const previewBody = preview.lastChild;
+  const drawPreview = () => {
+    const page = read(Object.fromEntries(new FormData(f)));
+    previewBody.innerHTML = `${page.headline ? `<h3>${esc(page.headline)}</h3>` : ''}
+      ${page.subheadline ? `<p>${esc(page.subheadline)}</p>` : ''}
+      ${page.benefits.length ? `<h4>O que o aluno recebe</h4><ul>${page.benefits.map((item) => `<li>${esc(item)}</li>`).join('')}</ul>` : ''}
+      ${page.faq.length ? `<h4>Perguntas frequentes</h4>${page.faq.map((item) => `<details><summary><b>${esc(item.q)}</b></summary><p>${esc(item.a)}</p></details>`).join('')}` : ''}
+      ${!page.headline && !page.subheadline && !page.benefits.length && !page.faq.length ? '<p class="muted">Preencha os campos para ver a prévia.</p>' : ''}`;
+  };
+  let previewTimer;
+  f.addEventListener('input', () => { clearTimeout(previewTimer); previewTimer = setTimeout(drawPreview, 250); });
   const link = `${location.origin}/oferta/${id}`;
-  main.replaceChildren(nav('‹ Voltar aos cargos', () => show()), el('h1', { textContent: `Página de vendas: ${role.title}` }), hint(`Endereço para usar em anúncios: ${link} (o concurso também precisa estar no site)`),
+  const back = guardUnsaved(f, '‹ Voltar aos cargos', () => { tab = 'Cargos e preços'; show(); });
+  main.replaceChildren(back, el('h1', { textContent: `Página de vendas: ${role.title}` }),
+    hint(`Endereço para usar em anúncios: ${link} (o concurso também precisa estar no site). A prévia abaixo já mostra alterações ainda não salvas.`),
     el('div', { className: 'steps-nav' }, role.content ? confirmed('Gerar de novo com IA', 'Substituir o texto atual por um novo rascunho?', run, 'Gerando…') : button('Gerar rascunho com IA', run, '', 'Gerando…'),
+      nav('Atualizar prévia', drawPreview),
+      button('Copiar endereço da página', async () => { await navigator.clipboard.writeText(link); say('Endereço copiado.'); }),
       ...(role.content ? [el('a', { className: 'btn', href: `/oferta/${id}?previa=1`, target: '_blank', textContent: 'Ver prévia salva' }),
-        button('Copiar endereço da página', async () => { await navigator.clipboard.writeText(link); say('Endereço copiado.'); }),
-        confirmed('Excluir página', 'Excluir esta página de vendas?', async () => { await api(`/roles/${id}/page`, 'DELETE'); await home(); say('Página de vendas excluída.'); })] : [])), f);
+        confirmed('Excluir página', 'Excluir esta página de vendas?', async () => { await api(`/roles/${id}/page`, 'DELETE'); await home(); say('Página de vendas excluída.'); })] : [])), f, preview);
+  drawPreview();
   main.append(await promptCard(`/roles/${id}/prompt`, 'Prompt da página de vendas'));
-  scrollTo(0, 0);
+  focusHeading('Página de vendas');
   if (auto) await run();
 }
 
 async function home() {
   data = await api('/overview');
   startTasks({ control: (path, action) => api(path, 'POST', { action }), load: () => api('/ai-tasks'), dismiss: (id) => api(id ? `/ai-tasks/${id}` : '/ai-tasks', 'DELETE'), notify: (t, level) => toast(t, level, { sticky: true }), explain: (m) => ERRORS[m] ?? m });
-  show();
+  const route = routeFromHash();
+  tab = route.tab;
+  if (route.reviewId) await review(route.reviewId);
+  else if (route.editor?.kind === 'exam') await pageEditor(route.editor.id);
+  else if (route.editor?.kind === 'landing') await landingEditor(route.editor.id);
+  else show();
 }
 
 function login() {
@@ -894,5 +1348,14 @@ async function start() {
   main.replaceChildren(el('p', { className: 'wait', textContent: 'Carregando o painel…' }));
   await home();
 }
+document.querySelector('.skip-link')?.addEventListener('click', (e) => { e.preventDefault(); main.focus(); });
+addEventListener('hashchange', () => {
+  if (!data) return;
+  const route = routeFromHash();
+  if (route.reviewId && route.reviewId !== currentReviewId) { tab = 'Aulas'; review(route.reviewId).catch((err) => say(err.message, 'error')); }
+  else if (route.editor?.kind === 'exam') pageEditor(route.editor.id).catch((err) => say(err.message, 'error'));
+  else if (route.editor?.kind === 'landing') landingEditor(route.editor.id).catch((err) => say(err.message, 'error'));
+  else if (!route.reviewId && (route.tab !== tab || currentReviewId)) { tab = route.tab; show(); }
+});
 out.onclick = () => busy(out, 'Saindo…', async () => { await request('/auth/logout', 'POST', {}); login(); });
 start().catch((err) => { if (!err.shown) say(err.message, 'error'); });
