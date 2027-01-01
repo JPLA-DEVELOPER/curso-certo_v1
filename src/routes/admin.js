@@ -23,7 +23,7 @@ import * as settings from '../repositories/settingsRepository.js';
 import { splitSyllabus, searchSources, autoLesson, wakeAuto, autoPaused, controlAuto, dropJob } from '../services/autoLessons.js';
 import { pool } from '../db/pool.js';
 import { reviewTopic as peerReview, lastReview } from '../services/peerReview.js';
-import { report } from '../repositories/metricsRepository.js';
+import { report as metricsReport } from '../repositories/metricsRepository.js';
 import { cardsOf, saveCards, makeCards } from '../services/flashcards.js';
 import { referencesOf, saveReferences, suggestReferences } from '../services/references.js';
 import { planText } from '../services/lessonPlan.js';
@@ -199,7 +199,7 @@ admin.post('/topics/:id/review', validate(s.byId), async (req, res) => {
     return { level: 'warn', message: `${issues.length} inconsistência(s) encontrada(s)${count ? ` (${count})` : ''}. Abra a aula para revisar.` };
   }));
 });
-admin.get('/metrics', async (req, res) => res.set('Cache-Control', 'no-store').json(await report([1, 7, 30, 90, 365].includes(Number(req.query.days)) ? Number(req.query.days) : 30)));
+admin.get('/metrics', async (req, res) => res.set('Cache-Control', 'no-store').json(await metricsReport([1, 7, 30, 90, 365].includes(Number(req.query.days)) ? Number(req.query.days) : 30)));
 admin.get('/topics/:id/citations', validate(s.byId), async (req, res) => {
   const paragraphs = (await pool.query('SELECT citations_json FROM topics WHERE id = $1', [req.valid.params.id])).rows[0]?.citations_json ?? [];
   const ids = paragraphs.flatMap((p) => p.ids).map((id) => Number(id.slice(1)));
