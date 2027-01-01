@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { contentSchema } from '../src/schemas/contentSchema.js';
 
-const lesson = (q) => ({ summary_md: 'x'.repeat(200), source_note: 'fonte de teste', questions: Array.from({ length: 5 }, () => q) });
+const lesson = (q) => ({ summary_md: 'x'.repeat(200), source_note: 'fonte de teste', questions: Array.from({ length: 10 }, () => q) });
 const trueFalse = (answer) => ({ kind: 'certo_errado', statement: 'Enunciado de teste.', options: null, answer, comment: 'Explicação de teste.' });
 
 test('gabarito escrito por extenso vira letra', () => {

@@ -1,50 +1,32 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { requireLayout, validateLessonLayout } from '../src/services/layout.js';
-import { goodLesson, goodQuestions } from './lessonFixture.js';
+import { DEFAULT_STYLE, layoutText, requireLayout } from '../src/services/layout.js';
+import { skipReason } from '../src/workers/schedule.js';
+import { contentSchema } from '../src/schemas/contentSchema.js';
 
-test('aula modelo passa no validador de layout', () => {
-  const quality = validateLessonLayout(goodLesson, { questions: goodQuestions });
-  assert.equal(quality.severe, 0, JSON.stringify(quality.issues, null, 2));
-  assert.ok(quality.score >= 80, `nota ${quality.score}`);
-  assert.equal(quality.ready, true);
-  assert.equal(quality.coverage.length, 2);
-  assert.doesNotThrow(() => requireLayout(goodLesson, { questions: goodQuestions }));
+const good = '# Mapa\n> [!mapa] a\n> [!pergunta] b\n> [!como-ler]\n# Entenda\n# Decida\n# Treine\n# Resumo\n> [!resumo]\n> - c';
+
+test('o estilo salvo no painel substitui o padrão', () => {
+  assert.ok(layoutText('').includes(DEFAULT_STYLE));
+  const custom = layoutText('Use frases curtas.');
+  assert.ok(custom.includes('Use frases curtas.') && !custom.includes(DEFAULT_STYLE) && custom.includes('[!mapa]'));
 });
-
-test('validador aponta etapa, bloco e pergunta quebrados', () => {
-  const broken = `> [!objetivos]
-> - Coisas importantes
-
-# Mapa
-
-> [!inventado] Bloco errado
-> texto
-
-> [!aquecimento] Pergunta?
-> - [x] Uma
-> - [x] Outra
-
-# Entenda
-
-Texto solto sem seção.
-`;
-  const quality = validateLessonLayout(broken, { questions: goodQuestions });
-  const codes = new Set(quality.issues.map((issue) => issue.code));
-  assert.ok(quality.severe >= 5);
-  assert.equal(quality.ready, false);
-  for (const code of ['missing_stage', 'unknown_block', 'question_answer', 'missing_sections']) {
-    assert.ok(codes.has(code), `faltou ${code}`);
-  }
-  assert.throws(() => requireLayout(broken), /aula fora do layout/);
+test('aula sem bloco obrigatório é recusada', () => {
+  requireLayout(good);
+  assert.throws(() => requireLayout(good.replace('> [!mapa] a', '')), /\[!mapa\]/);
+  assert.throws(() => requireLayout(good.replace('> [!resumo]', '')), /resumo/);
 });
-
-test('cobertura liga plano, seção e questão', () => {
-  const quality = validateLessonLayout(goodLesson, {
-    questions: goodQuestions,
-    planSections: ['Concordância verbal básica | Explicar concordância verbal', 'Tema ausente xyz | Explicar tema ausente xyz'],
-  });
-  assert.equal(quality.coverage[0].status, 'coberto');
-  assert.equal(quality.coverage[1].status, 'ausente');
-  assert.ok(quality.issues.some((issue) => issue.code === 'coverage_missing'));
+test('aceita de 10 a 30 questões', () => {
+  const q = { kind: 'certo_errado', statement: 'Enunciado de teste.', answer: 'C', comment: 'Explicação de teste.' };
+  const ok = (n) => contentSchema.safeParse({ summary_md: 'x'.repeat(200), source_note: 'fonte de teste', questions: Array(n).fill(q) }).success;
+  assert.deepEqual([9, 10, 30, 31].map(ok), [false, true, true, false]);
+});
+test('agendamento só roda no modo API e sem pausa', async () => {
+  const db = (saved) => ({ query: async () => ({ rows: Object.entries(saved).map(([key, value]) => ({ key, value })) }) });
+  const via = (v) => JSON.stringify(v);
+  assert.equal(await skipReason(db({})), '');
+  assert.match(await skipReason(db({ ai_routing: via({ via: 'local', tasks: {} }) })), /PC/);
+  assert.match(await skipReason(db({ ai_routing: via({ via: 'api', tasks: { aula: { via: 'local' } } }) })), /PC/);
+  assert.equal(await skipReason(db({ ai_routing: via({ via: 'local', tasks: { aula: { via: 'api' } } }) })), '');
+  assert.match(await skipReason(db({ auto_paused: '1' })), /pausada/);
 });

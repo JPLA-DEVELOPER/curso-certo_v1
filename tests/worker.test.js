@@ -6,7 +6,7 @@ const { GeminiError } = await import('../src/services/geminiClient.js');
 const { contentSchema } = await import('../src/schemas/contentSchema.js');
 
 const item = { kind: 'certo_errado', statement: 'Afirmação de teste.', answer: 'C', comment: 'Comentário de teste.' };
-const good = { summary_md: 'r'.repeat(250), questions: Array(5).fill(item), source_note: 'Texto-base de teste.' };
+const good = { summary_md: 'r'.repeat(250), questions: Array(10).fill(item), source_note: 'Texto-base de teste.' };
 const log = { info() {}, warn() {} };
 function fake(over = {}) {
   const calls = { api: 0, fail: [], hold: 0, saved: 0 };
@@ -31,7 +31,7 @@ test('JSON fora do formato não é gravado', async () => {
   const f = fake();
   assert.equal(await f.run(() => JSON.stringify({ ...good, extra: 1 })), 'error');
   assert.equal(f.calls.saved, 0);
-  assert.equal(contentSchema.safeParse({ ...good, questions: Array(5).fill({ ...item, answer: 'A' }) }).success, false);
+  assert.equal(contentSchema.safeParse({ ...good, questions: Array(10).fill({ ...item, answer: 'A' }) }).success, false);
 });
 test('prompt não leva dados de alunos', () => {
   const prompt = buildPrompt({ exam: 'E', discipline: 'D', topic: 'T', email: 'aluno@x.com', cpf: '123' }, 'base');
@@ -57,7 +57,7 @@ test('fila no PostgreSQL: claim sem repetição e gravação para revisão', { s
   assert.equal(await repo.claim(), null);
   assert.equal((await pool.query('SELECT status, attempts FROM generation_jobs WHERE id = $1', [y.id])).rows[0].status, 'retry');
   const topic = await admin.topic(x.topic_id);
-  assert.deepEqual([topic.published, topic.questions.length], [false, 5]);
+  assert.deepEqual([topic.published, topic.questions.length], [false, 10]);
   await pool.end();
 });
 
@@ -68,26 +68,4 @@ test('aula longa usa duas chamadas e junta o texto', async () => {
   assert.equal(await f.run(async () => JSON.stringify(replies.shift())), 'done');
   assert.equal(f.calls.api, 2);
   assert.ok(out.summary_md.startsWith('a') && out.summary_md.endsWith('b'));
-});
-
-test('layout quebrado é reparado uma vez antes de salvar', async () => {
-  const { goodLesson, goodQuestions } = await import('./lessonFixture.js');
-  let saved;
-  const replies = [
-    { summary_md: `# Mapa\n\n${'Texto curto sem o restante do layout obrigatório da aula gerada. '.repeat(5)}`, questions: goodQuestions.map(({ num, ...q }) => q), source_note: 'Fonte de teste.' },
-    { summary_md: goodLesson },
-  ];
-  const repo = {
-    claim: async () => ({ id: 1, topic_id: 1, attempts: 0, cache_key: 'layout-k', source_text: 'base' }),
-    cached: async () => null, cache: async () => {}, reserveSlot: async () => true,
-    context: async () => ({ exam: 'E', discipline: 'D', topic: 'T' }),
-    save: async (_job, content) => { saved = content; return 'done'; },
-    fail: async () => {}, holdSlots: async () => {}, release: async () => {},
-  };
-  const run = createWorker({
-    repo, log, model: 'm', intervalMs: 0, layout: true,
-    generate: async () => JSON.stringify(replies.shift()),
-  });
-  assert.equal(await run(Date.now() + 1000), 'done');
-  assert.equal(saved.summary_md, goodLesson);
 });
