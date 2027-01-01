@@ -1,0 +1,14 @@
+plugins { id 'com.android.application' version '8.5.2' }
+android {
+  namespace 'br.cursocerto'
+  compileSdk 34
+  defaultConfig {
+    applicationId 'br.cursocerto'
+    minSdk 26
+    targetSdk 34
+    versionCode 1
+    versionName '1.0'
+    buildConfigField 'String', 'APP_URL', "\"${System.getenv('APP_URL')}\""
+  }
+  buildFeatures { buildConfig true }
+}

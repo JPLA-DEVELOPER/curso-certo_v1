@@ -383,6 +383,9 @@ function show(item) {
   }));
   main.replaceChildren(tabs, ...views[tab](item));
   scrollTo(0, 0);
+  dirty = false;
+  const key = item && Object.keys(data).find((k) => data[k]?.includes?.(item));
+  redraw = () => show(key ? data[key].find((x) => x.id === item.id) : item);
 }
 
 // bloco numerado da tela de conteúdo, com atalho no topo
@@ -403,6 +406,8 @@ function layoutGaps(md) {
 }
 
 async function review(id) {
+  dirty = false;
+  redraw = () => review(id);
   const t = await api(`/topics/${id}`);
   const text = form([['content_md', 'Texto da aula', 'area', t.content_md, { ph: '## Subtítulo\n\nExplique o assunto aqui.\n\n- item de lista\n**trecho em negrito**', help: 'Use ## para subtítulo, - para item de lista e **texto** para negrito.' }],
     ['source_note', 'Fonte oficial consultada', 'text', t.source_note, { ph: 'Ex.: Lei Orgânica do Município, art. 10 a 15', help: 'Registro interno de onde o conteúdo foi conferido.' }],
@@ -921,3 +926,17 @@ async function start() {
 }
 out.onclick = () => busy(out, 'Saindo…', async () => { await request('/auth/logout', 'POST', {}); login(); });
 start().catch((err) => { if (!err.shown) say(err.message, 'error'); });
+
+// atualiza a tela conforme as fases terminam, sem apagar o que está sendo digitado
+let redraw, dirty = false, refreshing = false;
+document.querySelector('main').addEventListener('input', () => { dirty = true; });
+addEventListener('cc-progress', async () => {
+  if (!redraw || refreshing) return;
+  if (dirty || document.querySelector('.ed, dialog[open]')) { say('Há novidades da IA. Salve o que está fazendo para atualizar a tela.'); return; }
+  refreshing = true;
+  try {
+    const y = scrollY;
+    data = await api('/overview');
+    if (!dirty) { await redraw(); requestAnimationFrame(() => scrollTo(0, y)); }
+  } finally { refreshing = false; }
+});

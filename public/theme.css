@@ -115,3 +115,4 @@ header .task-panel{position:absolute;right:0;top:calc(100% + 8px)}
 .lesson-top{position:static}
 body .lesson p,body .lesson li{text-align:justify;hyphens:auto;max-width:none}
 body .lesson .map li,body .lesson .flow li{text-align:left}
+.net{position:fixed;left:50%;top:8px;transform:translateX(-50%);z-index:40;background:#0d1b2a;color:#fff;padding:6px 14px;border-radius:99px;font-size:.85rem;white-space:nowrap;pointer-events:none}.net[hidden]{display:none}

@@ -13,6 +13,7 @@ export function startTasks(options) {
   box = (document.querySelector('header > div') ?? document.body).appendChild(make('div', { className: 'task-box' }, panel, toggle));
   return refresh();
 }
+let last;
 export function watch(id, done) {
   if (window.Notification?.permission === 'default') Notification.requestPermission();
   if (done) callbacks.set(id, done);
@@ -28,6 +29,10 @@ export async function refresh() {
     const open = tasks.filter((t) => ['queued', 'running', 'paused'].includes(t.status));
     active = open.length;
     busyQueue = queue.some((q) => q.phase || q.status === 'running');
+    // avisa a tela quando uma fase avança ou uma tarefa muda
+    const state = JSON.stringify([...tasks, ...queue].map((t) => [t.id, t.status, t.phase, t.message]));
+    if (last && state !== last) dispatchEvent(new Event('cc-progress'));
+    last = state;
     // na primeira leitura só as pendentes serão avisadas
     seen ??= new Set(open.map((t) => t.id));
     for (const t of tasks) {
