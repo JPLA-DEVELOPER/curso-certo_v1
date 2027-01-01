@@ -21,10 +21,12 @@ export function watch(id, done) {
 export async function refresh() {
   clearTimeout(timer);
   let active = 0;
+  let busyQueue = false;
   try {
-    const { tasks, auto, autoPaused } = await load();
+    const { tasks, auto, autoPaused, queue = [] } = await load();
     const open = tasks.filter((t) => ['queued', 'running', 'paused'].includes(t.status));
     active = open.length;
+    busyQueue = queue.some((q) => q.phase || q.status === 'running');
     // na primeira leitura só as pendentes serão avisadas
     seen ??= new Set(open.map((t) => t.id));
     for (const t of tasks) {
@@ -47,6 +49,21 @@ export async function refresh() {
       await refresh();
     } });
     const clock = (v) => (v ? new Date(v).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');
+    // na tarefa: a fase atual; quando falha, onde parou e por quê
+    const detail = (t) => {
+      const lines = [];
+      if (open.includes(t) && t.phase) lines.push(make('span', { className: 'task-phase', textContent: `Fase: ${t.phase}` }));
+      if (t.status === 'error') {
+        if (t.phase) lines.push(make('span', { className: 'task-phase', textContent: `Parou em: ${t.phase}` }));
+        lines.push(make('span', { className: 'task-why', textContent: `Motivo: ${explain(t.message)}` }));
+      } else if (t.message) lines.push(make('span', { textContent: explain(t.message) }));
+      return lines;
+    };
+    const QUEUE = { pending: 'Na fila para gerar', running: 'Gerando', retry: 'Vai tentar de novo', failed: 'Falhou', held: 'Aguardando a sua aprovação', preparing: 'Na fila para preparar' };
+    const waiting = queue.map((q) => make('div', { className: `task ${q.status === 'failed' ? 'error' : q.status === 'running' || q.phase ? 'running' : ''}` }, make('b', { textContent: q.title }),
+      make('small', { textContent: `${QUEUE[q.status] ?? q.status}${q.status === 'retry' && q.next_run_at ? ` às ${clock(q.next_run_at)}` : ''}` }),
+      ...(q.phase ? [make('small', { className: 'task-phase', textContent: `Fase: ${q.phase}` })] : []),
+      ...(q.last_error ? [make('small', { className: 'task-why', textContent: `Motivo: ${explain(q.last_error)}` })] : [])));
     panel.replaceChildren(make('h3', { textContent: 'Tarefas de IA' }),
       ...(finished ? [make('button', { type: 'button', className: 'ghost', textContent: 'Limpar concluídas', onclick: close() })] : []),
       make('div', {}, make('p', { className: 'muted', textContent: `Geração automática${autoPaused ? ' (pausada)' : ''}: ${auto.lessons} aula(s) na fila e ${auto.preparing} em preparação.` }),
@@ -54,9 +71,10 @@ export async function refresh() {
       ...(open.length ? [make('div', {}, act('Pausar tudo', '/ai-tasks/control', 'pause'), act('Retomar tudo', '/ai-tasks/control', 'resume'), act('Cancelar tudo', '/ai-tasks/control', 'cancel', 'Cancelar todas as tarefas?'))] : []),
       ...(tasks.length ? tasks.map((t) => make('div', { className: `task ${t.status} ${t.level ?? ''}` }, make('b', { textContent: t.label }),
         ...(open.includes(t) ? [] : [make('button', { type: 'button', className: 'task-close', textContent: '×', ariaLabel: 'Fechar tarefa', onclick: close(t.id) })]),
-        make('small', { textContent: `${STATUS[t.status]} · Início: ${clock(t.started_at)} · Fim: ${clock(t.finished_at)}${t.message ? ` · ${explain(t.message)}` : ''}` })))
-        : [make('p', { className: 'muted', textContent: 'Nenhuma tarefa ainda.' })]));
+        make('small', { textContent: `${STATUS[t.status]} · Início: ${clock(t.started_at)} · Fim: ${clock(t.finished_at)}` }), ...detail(t).map((x) => make('small', {}, x))))
+        : [make('p', { className: 'muted', textContent: 'Nenhuma tarefa ainda.' })]),
+      ...(waiting.length ? [make('h4', { textContent: 'Fila automática de aulas' }), ...waiting] : []));
   } catch { /* sem conexão: tenta de novo */ }
   // sem nada em andamento, não há consulta periódica: abrir a lista atualiza
-  if (active) timer = setTimeout(refresh, document.hidden ? 15_000 : 5000);
+  if (active || busyQueue) timer = setTimeout(refresh, document.hidden ? 15_000 : 5000);
 }

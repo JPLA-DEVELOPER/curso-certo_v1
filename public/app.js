@@ -27,109 +27,38 @@ async function upload(path, blob) {
   return data;
 }
 
-function questionCard(q, roleId, inBook = false, onAnswered = null) {
+function questionCard(q, roleId, inBook = false) {
   const el = document.createElement('div');
   el.className = 'card question';
   const options = q.kind === 'certo_errado' ? [{ key: 'C', text: 'Certo' }, { key: 'E', text: 'Errado' }] : q.options;
   el.innerHTML = `${q.topic ? `<small class="muted">${h(q.discipline ? `${q.discipline} · ` : '')}${h(q.topic)}</small>` : ''}<p><b>${q.num}.</b> ${h(q.statement)}</p>
-    <p class="muted">Escolha uma alternativa. Você pode trocar antes de responder.</p>
-    <div class="question-options" role="group" aria-label="Alternativas">${options.map((o) => `<button type="button" class="opt" data-k="${h(o.key)}" aria-pressed="false">${h(o.key)}) ${h(o.text)}</button>`).join('')}</div>
-    <div class="confidence"><span>Como você está?</span><div class="segmented" role="group" aria-label="Nível de confiança">
-      <button type="button" data-confidence="chute" aria-pressed="false">Chutei</button>
-      <button type="button" data-confidence="duvida" aria-pressed="true">Dúvida</button>
-      <button type="button" data-confidence="certeza" aria-pressed="false">Certeza</button>
-    </div>${tip('Isso ajuda a decidir quais questões voltam nas revisões.')}</div>
-    <button type="button" class="answer-btn" disabled>Responder</button><output></output>`;
+    <div class="inline"><label>Quão seguro você está?<select name="confidence"><option value="certeza">Tenho certeza</option><option value="duvida">Estou em dúvida</option><option value="chute">Vou chutar</option></select></label>${tip('Escolha antes de clicar na alternativa. A informação fica guardada junto com a sua resposta.')}</div>
+    <p class="muted">Clique em uma alternativa para responder.</p>
+    ${options.map((o) => `<button class="opt" data-k="${h(o.key)}">${h(o.key)}) ${h(o.text)}</button>`).join('')}<output></output>`;
   const out = el.querySelector('output');
-  const answerButton = el.querySelector('.answer-btn');
-  let selected = null;
-  let confidence = 'duvida';
   let clientId = crypto.randomUUID(); // o mesmo id é reaproveitado se o envio falhar
-  el.querySelectorAll('.opt').forEach((button) => button.addEventListener('click', () => {
-    selected = button.dataset.k;
-    el.querySelectorAll('.opt').forEach((b) => {
-      const on = b === button;
-      b.classList.toggle('selected', on);
-      b.setAttribute('aria-pressed', on);
-    });
-    answerButton.disabled = false;
-  }));
-  el.querySelectorAll('[data-confidence]').forEach((button) => button.addEventListener('click', () => {
-    confidence = button.dataset.confidence;
-    el.querySelectorAll('[data-confidence]').forEach((b) => b.setAttribute('aria-pressed', b === button));
-  }));
-  answerButton.addEventListener('click', async () => {
-    if (!selected) return;
-    const controls = [...el.querySelectorAll('.opt, [data-confidence], .answer-btn')];
-    controls.forEach((b) => { b.disabled = true; });
-    answerButton.classList.add('busy');
-    answerButton.textContent = 'Corrigindo…';
+  el.querySelectorAll('.opt').forEach((button) => button.addEventListener('click', async () => {
+    const all = [...el.querySelectorAll('.opt')];
+    all.forEach((b) => { b.disabled = true; });
+    button.classList.add('busy');
     out.innerHTML = '<p class="wait">Corrigindo sua resposta…</p>';
     try {
-      const r = await api('/progress/answer', 'POST', { questionId: Number(q.id), roleId: Number(roleId), answer: selected, confidence, clientId });
+      const r = await api('/progress/answer', 'POST', { questionId: Number(q.id), roleId: Number(roleId), answer: button.dataset.k, confidence: el.querySelector('select').value, clientId });
       clientId = crypto.randomUUID();
-      el.querySelectorAll('.opt').forEach((b) => {
-        b.classList.toggle('right', b.dataset.k === r.answer);
-        b.classList.toggle('wrong', b.dataset.k === selected && !r.correct);
-      });
+      all.forEach((b) => { b.classList.toggle('right', b.dataset.k === r.answer); b.classList.toggle('wrong', b === button && !r.correct); });
       out.innerHTML = `<div class="box ${r.correct ? '' : 'atencao'}"><p><b>${r.correct ? '✓ Você acertou!' : '✗ Você errou.'}</b> Resposta correta: ${h(r.answer)}.</p><p>${h(r.comment)}</p></div><p class="muted">Progresso no curso: ${r.role_completion_percent}%${r.in_error_book && !r.correct ? ' · Questão guardada no caderno de erros' : ''}</p>`;
-      answerButton.remove();
       if (inBook && r.correct) {
-        const remove = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Tirar do caderno de erros' });
+        const remove = Object.assign(document.createElement('button'), { textContent: 'Tirar do caderno de erros' });
         remove.onclick = () => busy(remove, 'Removendo…', async () => {
           try { await api(`/error-book/${q.id}`, 'DELETE'); el.remove(); toast('Questão removida do caderno de erros.', 'ok'); } catch (err) { toast(err.message, 'error'); }
         });
         out.append(remove);
       }
-      if (onAnswered) onAnswered(r, out);
-      else {
-        const again = Object.assign(document.createElement('button'), { type: 'button', className: 'ghost', textContent: 'Responder novamente' });
-        again.onclick = () => el.replaceWith(questionCard(q, roleId, inBook, onAnswered));
-        out.append(again);
-      }
-    } catch (err) {
-      out.textContent = '';
-      toast(err.message, 'error');
-      controls.forEach((b) => { b.disabled = false; });
-      answerButton.classList.remove('busy');
-      answerButton.textContent = 'Responder';
-    }
-  });
+    } catch (err) { out.textContent = ''; toast(err.message, 'error'); }
+    all.forEach((b) => { b.disabled = false; });
+    button.classList.remove('busy');
+  }));
   return el;
-}
-
-function questionSession(questions, { roleId = null, inBook = false, finishLabel = 'Voltar às revisões', finishHref = '#/revisoes' } = {}) {
-  const box = document.createElement('section');
-  box.className = 'question-session';
-  let index = 0;
-  let answered = 0;
-  let correct = 0;
-  const draw = () => {
-    if (index >= questions.length) {
-      box.innerHTML = `<div class="card session-result"><h2>Sessão concluída</h2>
-        <p>Você respondeu <b>${answered}</b> questão(ões) e acertou <b>${correct}</b>${answered ? ` (${Math.round((100 * correct) / answered)}%)` : ''}.</p>
-        <p><a class="btn" href="${finishHref}">${finishLabel}</a> <button type="button" class="ghost" data-again>Refazer esta sessão</button></p></div>`;
-      box.querySelector('[data-again]').onclick = () => { index = answered = correct = 0; draw(); };
-      return;
-    }
-    const q = questions[index];
-    box.innerHTML = `<div class="session-head"><b>Questão ${index + 1} de ${questions.length}</b><span>${answered} respondida(s) · ${correct} acerto(s)</span></div>
-      <progress max="${questions.length}" value="${index}" aria-label="Progresso da sessão"></progress><div data-question></div>`;
-    const card = questionCard(q, q.answer_role_id ?? roleId, inBook, (result) => {
-      answered += 1;
-      if (result.correct) correct += 1;
-      const next = Object.assign(document.createElement('button'), {
-        type: 'button',
-        textContent: index + 1 < questions.length ? 'Próxima questão' : 'Ver resultado',
-      });
-      next.onclick = () => { index += 1; draw(); box.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
-      box.append(next);
-      next.focus();
-    });
-    box.querySelector('[data-question]').append(card);
-  };
-  draw();
-  return box;
 }
 
 const player = (f) => (f.youtube_id
@@ -179,10 +108,9 @@ const UFS = 'AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO R
 // aviso de revisões: número no menu e um alerta por visita
 let warned = false;
 function badge(total) {
-  document.querySelectorAll('#rev .count, .mobile-nav .count').forEach((el) => {
-    el.textContent = total;
-    el.hidden = !total;
-  });
+  const el = document.querySelector('#rev .count');
+  el.textContent = total;
+  el.hidden = !total;
   if (total && !warned && !location.hash.startsWith('#/revisoes')) toast(`Você tem ${total} questão(ões) para revisar. Abra "Revisões" no menu.`, 'warn');
   if (total) warned = true;
 }
@@ -213,15 +141,15 @@ const views = {
     badge(total);
     const box = (v, text) => `<label class="check"><input type="checkbox" name="include" value="${v}"${settings.include.includes(v) ? ' checked' : ''}>${text}</label>`;
     const pending = courses.filter((c) => c.lessons.length);
-    main.innerHTML = `<h1>Revisões de hoje</h1><section class="card today-card"><div><h2>${total ? `${total} questão(ões) para refazer` : 'Nenhuma questão vencida'}</h2><p class="muted">${total ? 'Comece pelas questões e depois revise os flashcards.' : 'Você está em dia. Os flashcards continuam disponíveis abaixo.'}</p></div>${pending[0] ? `<a class="btn" href="#/revisar/${pending[0].role_id}">Começar revisão</a>` : ''}</section>${pending.map((c) => `<section class="card"><h2>${h(c.role)}</h2><p>Releia estes resumos e depois refaça as questões.</p>
+    main.innerHTML = `<h1>Revisões</h1>${pending.map((c) => `<section class="card"><h2>${h(c.role)}</h2><p>Releia estes resumos e depois refaça as questões.</p>
         <ol class="lessons">${c.lessons.map((l) => `<li><a href="#/topico/${l.id}/${c.role_id}"><span class="grow"><b>${h(l.title)}</b><small class="muted">${h(l.discipline)}</small></span><span class="tag">${l.due} para refazer</span></a></li>`).join('')}</ol>
         <a class="btn" href="#/revisar/${c.role_id}">Refazer questões</a></section>`).join('') || '<p class="card">Nada para revisar hoje.</p>'}
-      ${courses.map((c) => `<section class="card review-cards"><div><h2>Flashcards</h2><p class="muted">${h(c.role)}</p></div><a class="btn" href="#/cartoes/${c.role_id}">Revisar cartões</a></section>`).join('')}
-      <details class="card review-settings"><summary>Preferências de revisão</summary><form><h2>Como quero revisar questões</h2>
+      ${courses.map((c) => `<section class="card review-cards"><div><h2>🗂️ Flashcards</h2><p class="muted">${h(c.role)}</p></div><a class="btn" href="#/cartoes/${c.role_id}">Revisar cartões</a></section>`).join('')}
+      <form class="card"><h2>Como quero revisar questões</h2>
         ${field('Refazer depois de quantos dias', { id: 'days', type: 'number', min: 1, max: 365, required: '', value: settings.days }, 'Conta a partir da sua última resposta em cada questão.')}
         <fieldset><legend>Quais questões voltam</legend>${box('todas', 'Todas')}${box('erradas', 'As que errei')}${box('duvida', 'As que marquei com dúvida')}${box('chute', 'As que chutei')}</fieldset>
         ${field('Máximo de questões por vez', { id: 'limit', type: 'number', min: 1, max: 500, required: '', value: settings.limit })}
-        <button>Salvar preferências</button><p role="alert"></p></form></details>`;
+        <button>Salvar preferências</button><p role="alert"></p></form>`;
     onSubmit(main.querySelector('form'), 'Salvando…', async (form) => {
       const include = [...form.querySelectorAll('[name=include]:checked')].map((i) => i.value);
       if (!include.length) throw new Error('Marque pelo menos um tipo de questão.');
@@ -253,39 +181,23 @@ const views = {
   async inicio() {
     const [me, { data }] = await Promise.all([getMe(), api('/my/courses')]);
     const recent = (c) => Date.now() - new Date(c.starts_at) < 7 * 864e5;
-    // A tela inicial responde “o que faço agora?” antes de listar os cursos.
-    const [reviews, details, cardSets] = await Promise.all([
-      api('/my/reviews').catch(() => ({ total: 0, courses: [] })),
-      Promise.all(data.slice(0, 4).map((c) => api(`/my/courses/${c.role_id}`).catch(() => null))),
-      Promise.all(data.slice(0, 4).map((c) => api(`/my/courses/${c.role_id}/cards`).catch(() => ({ data: [] })))),
-    ]);
-    badge(reviews.total ?? 0);
-    const continuations = details.filter(Boolean).map((detail) => {
-      const lessons = detail.disciplines.flatMap((d) => d.lessons.map((l) => ({ ...l, discipline: d.discipline })));
-      const lesson = lessons.find((l) => l.status === 'em_andamento') ?? lessons.find((l) => l.status === 'pendente');
-      return lesson && { course: detail.course, lesson, started: detail.stats.done > 0 || detail.stats.answered > 0 };
-    }).filter(Boolean);
-    const continuation = continuations.find((x) => x.started) ?? continuations[0];
-    const dueCards = cardSets.reduce((n, set) => n + set.data.filter((c) => c.due).length, 0);
-    const freshCards = cardSets.reduce((n, set) => n + set.data.filter((c) => c.fresh).length, 0);
-    const firstCardCourse = data[cardSets.findIndex((set) => set.data.some((c) => c.due || c.fresh))] ?? data[0];
-    const today = data.length ? `<section aria-labelledby="today-title"><h2 id="today-title">Hoje</h2><div class="grid today-grid">
-      ${continuation ? `<a class="card today-card" href="#/topico/${continuation.lesson.id}/${continuation.course.role_id}"><small>${continuation.started ? 'Continuar de onde parei' : 'Começar agora'}</small><b>${h(continuation.lesson.title)}</b><span>${h(continuation.lesson.discipline)} · ${h(continuation.course.role)}</span><span class="btn">${continuation.started ? 'Continuar aula' : 'Começar aula'}</span></a>` : '<div class="card today-card"><small>Continuar</small><b>Você concluiu as aulas disponíveis</b><span>Use as revisões para manter o conteúdo fresco.</span></div>'}
-      <a class="card today-card" href="#/revisoes"><small>Revisões de hoje</small><b>${reviews.total ? `${reviews.total} questão(ões) para refazer` : 'Nenhuma questão vencida'}</b><span>${reviews.total ? 'Refaça antes de avançar para uma aula nova.' : 'Você está em dia com as questões.'}</span><span class="btn ${reviews.total ? '' : 'ghost'}">${reviews.total ? 'Fazer revisão' : 'Ver revisões'}</span></a>
-      ${firstCardCourse ? `<a class="card today-card" href="#/cartoes/${firstCardCourse.role_id}"><small>Flashcards</small><b>${dueCards ? `${dueCards} cartão(ões) vencido(s)` : freshCards ? `${freshCards} cartão(ões) novo(s)` : 'Nenhum cartão pendente'}</b><span>Revisão rápida para fixar o essencial.</span><span class="btn ${dueCards || freshCards ? '' : 'ghost'}">Revisar cartões</span></a>` : ''}
-    </div></section>` : '';
-    main.innerHTML = `<section class="hero welcome"><h1>Boas-vindas${firstName(me) ? `, ${h(firstName(me))}` : ''}!</h1><p>${data.length ? 'Seu próximo passo já está separado abaixo.' : 'Você ainda não tem cursos liberados nesta conta.'}</p></section>
-      ${today}
-      ${data.length ? `<h2 id="meus-cursos">Meus cursos</h2><div class="grid">${data.map((c, i) => `<a class="card exam course" href="#/curso/${c.role_id}">
+    const current = data.find((c) => c.done && c.done < c.lessons) ?? data[0];
+    let resume = '';
+    if (current) {
+      try {
+        let saved; try { saved = localStorage.getItem(`cc-last-${current.role_id}`); } catch { saved = null; }
+        const lessons = (await api(`/my/courses/${current.role_id}`)).disciplines.flatMap((d) => d.lessons);
+        const l = lessons.find((x) => String(x.id) === saved && x.status !== 'concluido') ?? lessons.find((x) => x.status === 'em_andamento') ?? lessons.find((x) => x.status === 'pendente');
+        if (l) resume = `<a class="card resume" href="#/topico/${l.id}/${current.role_id}"><small>${h(current.role)}</small><b>${h(l.title)}</b><span class="btn">${current.done || saved ? 'Continuar de onde parei' : 'Começar a primeira aula'}</span></a>`;
+      } catch { /* sem o atalho, a lista de cursos continua funcionando */ }
+    }
+    main.innerHTML = `<section class="hero welcome"><h1>Boas-vindas${firstName(me) ? `, ${h(firstName(me))}` : ''}!</h1><p>${data.length ? 'Seu curso está liberado. Clique nele para começar a estudar.' : 'Você ainda não tem cursos liberados nesta conta.'}</p></section>${resume}
+      ${data.length ? `<h2>Meus cursos</h2><div class="grid">${data.map((c, i) => `<a class="card exam course" href="#/curso/${c.role_id}">
         ${c.has_image ? `<img src="/api/exams/${h(c.slug)}/image" alt="">` : ''}
         <span>${i === 0 && recent(c) ? '<span class="tag">Liberado agora</span> ' : ''}${h(c.exam)} · ${h(c.city)}/${h(c.state)}</span><b>${h(c.role)}</b>
         ${meter(c.lessons ? Math.round((100 * c.done) / c.lessons) : 0, 'Progresso no curso')}<span>${c.done} de ${c.lessons} aulas concluídas</span>
         <span class="btn">${c.done ? 'Continuar estudando' : 'Começar a estudar'}</span></a>`).join('')}</div>`
     : '<p class="card">Comprou há pouco? O pagamento pode levar alguns instantes para ser confirmado. Atualize a página em um minuto.</p><p><a class="btn" href="#/concursos">Ver concursos disponíveis</a></p>'}`;
-  },
-  async cursos() {
-    await views.inicio();
-    document.querySelector('#meus-cursos')?.scrollIntoView();
   },
   async curso(roleId) {
     const { course, stats, disciplines } = await api(`/my/courses/${Number(roleId)}`);
@@ -295,7 +207,7 @@ const views = {
     const tile = (label, value, help, extra = '') => `<div class="card stat"><div class="inline"><small>${label}</small>${tip(help)}</div><b>${value}</b>${extra}</div>`;
     main.innerHTML = `<a class="back" href="#/inicio">‹ Meus cursos</a><h1>${h(course.role)}</h1>
       <p class="muted">${h(course.exam)} · ${h(course.city)}/${h(course.state)}${course.expires_at ? ` · Acesso até ${date(course.expires_at)}` : ''}</p>
-      ${next ? `<section class="card today-card"><div><small>${stats.answered ? 'Continuar de onde parei' : 'Começar agora'}</small><h2>${h(next.title)}</h2><p class="muted">${stats.done} de ${stats.lessons} aulas concluídas · ${stats.percent}% do curso</p></div><a class="btn" href="#/topico/${next.id}/${course.role_id}">${stats.answered ? 'Continuar aula' : 'Começar a primeira aula'}</a></section>` : '<p class="card"><b>Você concluiu todas as aulas disponíveis.</b> Continue pelas revisões e flashcards.</p>'}
+      ${next ? `<a class="card resume" href="#/topico/${next.id}/${course.role_id}"><small>${h(next.discipline ?? 'Próxima aula')}</small><b>${h(next.title)}</b><span class="btn">${stats.answered ? 'Continuar de onde parei' : 'Começar a primeira aula'}</span></a>` : ''}
       <section class="grid dashboard" aria-label="Seu desempenho">
         ${tile('Progresso do curso', `${stats.percent}%`, 'Parte das aulas do curso que estão concluídas.', meter(stats.percent, 'Progresso do curso'))}
         ${tile('Aulas concluídas', `${stats.done} de ${stats.lessons}`, 'Conta quando você responde todas as questões ou marca a aula como concluída.')}
@@ -304,76 +216,56 @@ const views = {
         ${tile('Revisões de hoje', stats.due, 'Questões que já vale a pena refazer. Você escolhe o prazo e os tipos no menu Revisões.', stats.due ? `<a href="#/revisar/${course.role_id}">Fazer revisão</a>` : '<span class="muted">Nada pendente</span>')}
         ${tile('Caderno de erros', stats.errors, 'Toda questão que você errar fica guardada aqui. Depois de acertar, você pode tirá-la.', stats.errors ? `<a href="#/erros/${course.role_id}">Ver questões</a>` : '<span class="muted">Nenhuma questão</span>')}
       </section>
-      <h2>Disciplinas e aulas</h2>${disciplines.map((d) => `<section class="card"><div class="split"><h3>${h(d.discipline)}</h3><small class="muted">${d.done} de ${d.lessons.length} concluídas</small></div>
-        <ol class="lessons">${d.lessons.map((l) => `<li><a href="#/topico/${l.id}/${course.role_id}"><span class="num">${l.num}</span><span class="grow"><b>Aula ${l.num}: ${h(l.title)}</b>${posted(l.published_at)}</span><span class="tag ${STATUS[l.status][1]}">${STATUS[l.status][0]}</span></a></li>`).join('')}</ol></section>`).join('') || '<p class="card">As aulas deste curso serão publicadas em breve.</p>'}`;
+      <h2>Disciplinas e aulas</h2>${disciplines.map((d, i) => `<details class="card"${(next ? d.lessons.includes(next) : !i) ? ' open' : ''}><summary class="split"><h3>${h(d.discipline)}</h3><small class="muted">${d.done} de ${d.lessons.length} concluídas</small></summary>
+        <ol class="lessons">${d.lessons.map((l) => `<li><a href="#/topico/${l.id}/${course.role_id}"><span class="num">${l.num}</span><span class="grow"><b>Aula ${l.num}: ${h(l.title)}</b>${posted(l.published_at)}</span><span class="tag ${STATUS[l.status][1]}">${STATUS[l.status][0]}</span></a></li>`).join('')}</ol></details>`).join('') || '<p class="card">As aulas deste curso serão publicadas em breve.</p>'}`;
   },
   async revisar(roleId) {
     const { course, data } = await api(`/my/courses/${Number(roleId)}/reviews`);
     courseView(course, 'Revisões de hoje');
     if (!data.length) main.insertAdjacentHTML('beforeend', '<p class="card">Nenhuma revisão pendente. Volte outro dia!</p>');
-    else main.append(questionSession(data, { roleId: course.role_id, finishLabel: 'Voltar ao curso', finishHref: `#/curso/${course.role_id}` }));
+    main.append(...data.map((q) => questionCard(q, course.role_id)));
   },
   async comprar(roleId) {
     if ((await getMe()).authenticated && (await api('/my/courses')).data.some((c) => c.role_id == roleId)) { location.replace(`#/curso/${Number(roleId)}`); return; }
-    const offer = await api(`/checkout/roles/${Number(roleId)}`);
     const saved = JSON.parse(localStorage.getItem('pix') ?? '{}');
     const claim = saved.claim ?? `${crypto.randomUUID()}${crypto.randomUUID()}`;
-    localStorage.setItem('pix', JSON.stringify({ ...saved, claim, offer }));
+    localStorage.setItem('pix', JSON.stringify({ ...saved, claim }));
     main.addEventListener('submit', () => beacon('pay', `/comprar/${Number(roleId)}`, Number(roleId)), { capture: true, once: true });
-    const access = offer.valid_until ? `Acesso até ${date(offer.valid_until)}` : 'Acesso sem data de vencimento';
-    main.innerHTML = `${back()}<h1>Comprar o curso</h1>
-      <section class="card order-summary" aria-labelledby="order-title"><div><small>Resumo do pedido</small><h2 id="order-title">${h(offer.role)}</h2>
-      <p>${h(offer.exam)} · ${h(offer.city)}/${h(offer.state)}</p>
-      <ul class="order-facts"><li><b>${offer.lessons}</b> aulas em ${offer.disciplines} disciplinas</li><li><b>${offer.questions}</b> questões comentadas</li>${offer.free_lessons ? `<li><b>${offer.free_lessons}</b> aula(s) grátis para experimentar</li>` : ''}<li>${access}</li><li>Reembolso integral em até 7 dias, conforme o CDC</li></ul></div>
-      <p class="order-price"><small>Total</small><b>${money(offer.price_cents)}</b></p></section>
-      <form class="card"><p>Preencha seus dados e escolha como pagar. Veja a <a href="#/privacidade">Política de Privacidade</a>.</p>
+    main.innerHTML = `${back()}<h1>Comprar o curso</h1><form class="card"><p>Preencha seus dados e escolha como pagar. Veja a <a href="#/privacidade">Política de Privacidade</a>.</p>
       ${nameField()}${phoneField()}
       ${field('E-mail que você vai usar para entrar', { id: 'email', name: 'email', type: 'email', required: '', autocomplete: 'email', placeholder: 'Ex.: maria@email.com' }, 'É para este e-mail que enviamos o link do curso. Confira se está certo.')}
-      ${field('Confirme o e-mail', { id: 'email-confirm', type: 'email', required: '', autocomplete: 'email', placeholder: 'Digite o mesmo e-mail' })}
-      <button value="pix">Pagar ${money(offer.price_cents)} com Pix</button><button value="link" class="ghost">Pagar com cartão ou boleto</button>
+      <button value="pix">Pagar com Pix</button><button value="link" class="ghost">Pagar com cartão ou boleto</button>
       <small class="muted">Cartão e boleto abrem a página segura do Mercado Pago. O boleto pode levar até 3 dias úteis para ser confirmado.</small><p role="alert"></p></form>`;
     onSubmit(main.querySelector('form'), 'Preparando o pagamento…', async (form, button) => {
-      const data = Object.fromEntries(new FormData(form));
-      if (data.email.trim().toLowerCase() !== form.querySelector('#email-confirm').value.trim().toLowerCase()) {
-        form.querySelector('#email-confirm').focus();
-        throw new Error('Os e-mails não são iguais. Confira antes de pagar.');
-      }
       if (button?.value === 'link') {
-        const l = await api('/checkout/link', 'POST', { ...data, roleId: Number(roleId), claim });
-        localStorage.setItem('pix', JSON.stringify({ claim, orderId: l.orderId, hosted: true, offer }));
+        const l = await api('/checkout/link', 'POST', { ...Object.fromEntries(new FormData(form)), roleId: Number(roleId), claim });
+        localStorage.setItem('pix', JSON.stringify({ claim, orderId: l.orderId, hosted: true }));
         location.assign(l.url);
         return;
       }
-      const o = await api('/checkout/pix', 'POST', { ...data, roleId: Number(roleId), claim });
-      localStorage.setItem('pix', JSON.stringify({ claim, orderId: o.orderId, offer }));
+      const o = await api('/checkout/pix', 'POST', { ...Object.fromEntries(new FormData(form)), roleId: Number(roleId), claim });
+      localStorage.setItem('pix', JSON.stringify({ claim, orderId: o.orderId }));
       sessionStorage.setItem('qr', JSON.stringify(o));
       location.hash = '#/pedido';
     });
   },
   async pedido() {
-    const { claim, orderId, hosted, offer } = JSON.parse(localStorage.getItem('pix') ?? '{}');
+    const { claim, orderId, hosted } = JSON.parse(localStorage.getItem('pix') ?? '{}');
     if (!orderId) { main.innerHTML = '<p class="card">Nenhum pedido feito neste navegador. <a href="#/concursos">Ver concursos</a></p>'; return; }
     const o = JSON.parse(sessionStorage.getItem('qr') ?? '{}');
-    const expires = o.expires_at ?? o.expiration_date ?? o.date_of_expiration;
-    main.innerHTML = `<h1>${hosted ? 'Seu pedido' : 'Pague com Pix'}</h1>${offer ? `<section class="card order-summary"><div><small>Pedido</small><h2>${h(offer.role)}</h2><p>${h(offer.exam)}</p></div><p class="order-price"><small>Total</small><b>${money(offer.price_cents)}</b></p></section>` : ''}<div class="card">${o.orderId === orderId ? `<p>Abra o app do seu banco e leia o QR Code, ou copie o código.${expires ? ` Este Pix vence em ${new Date(expires).toLocaleString('pt-BR')}.` : ''}</p><img alt="QR Code Pix" width="240" src="data:image/png;base64,${h(o.qr_code_base64)}">
-      <div class="inline"><label for="code">Pix copia e cola</label>${tip('No app do banco, escolha Pix, depois "Pix copia e cola" e cole este código.')}</div><textarea id="code" readonly rows="4">${h(o.qr_code)}</textarea><p><button id="copy">Copiar código Pix</button></p>` : ''}<p id="st" class="wait" role="status">Aguardando a confirmação do pagamento… Esta tela atualiza sozinha.</p><p><button type="button" id="check-payment" class="ghost">Já paguei, verificar agora</button></p>${hosted ? '<p>No boleto, a confirmação leva até 3 dias úteis. Pode fechar esta página: o link de acesso chega por e-mail.</p>' : ''}</div>`;
+    main.innerHTML = `<h1>${hosted ? 'Seu pedido' : 'Pague com Pix'}</h1><div class="card">${o.orderId === orderId ? `<p>Abra o app do seu banco e leia o QR Code, ou copie o código.</p><img alt="QR Code Pix" width="240" src="data:image/png;base64,${h(o.qr_code_base64)}">
+      <div class="inline"><label for="code">Pix copia e cola</label>${tip('No app do banco, escolha Pix, depois "Pix copia e cola" e cole este código.')}</div><textarea id="code" readonly rows="4">${h(o.qr_code)}</textarea><p><button id="copy">Copiar código Pix</button></p>` : ''}<p id="st" class="wait" role="status">Aguardando a confirmação do pagamento… Esta tela atualiza sozinha.</p>${hosted ? '<p>No boleto, a confirmação leva até 3 dias úteis. Pode fechar esta página: o link de acesso chega por e-mail.</p>' : ''}</div>`;
     main.querySelector('#copy')?.addEventListener('click', () => copy(o.qr_code));
     const mine = main.querySelector('#st');
-    let checking = false;
     const check = async () => {
-      if (checking || !location.hash.startsWith('#/pedido') || !mine.isConnected) return;
-      checking = true;
-      try {
-        const r = await api('/checkout/status', 'POST', { orderId, claim }).catch(() => ({ status: 'pending' }));
-        if (r.status === 'pending') { setTimeout(check, 5000); return; }
-        mine.classList.remove('wait');
-        main.querySelector('#check-payment')?.remove();
-        if (r.status !== 'paid') { mine.textContent = 'Este pedido foi encerrado. Faça um novo pedido.'; return; }
-        mine.innerHTML = 'Pagamento confirmado! Enviamos para o seu e-mail o link que abre o curso (veja também o spam). <a href="#/entrar">Não recebeu? Peça outro</a>.';
-        toast('Pagamento confirmado!', 'ok');
-      } finally { checking = false; }
+      if (!location.hash.startsWith('#/pedido') || !mine.isConnected) return;
+      const r = await api('/checkout/status', 'POST', { orderId, claim }).catch(() => ({ status: 'pending' }));
+      if (r.status === 'pending') return setTimeout(check, 5000);
+      mine.classList.remove('wait');
+      if (r.status !== 'paid') { mine.textContent = 'Este pedido foi encerrado. Faça um novo pedido.'; return; }
+      mine.innerHTML = 'Pagamento confirmado! Enviamos para o seu e-mail o link que abre o curso (veja também o spam). <a href="#/entrar">Não recebeu? Peça outro</a>.';
+      toast('Pagamento confirmado!', 'ok');
     };
-    main.querySelector('#check-payment')?.addEventListener('click', () => busy(main.querySelector('#check-payment'), 'Verificando…', check));
     check();
   },
   async '' () {
@@ -439,8 +331,8 @@ const views = {
     mountExam(main, { edital, roles, content, api, signedIn: Boolean(me.authenticated) });
   },
   async topico(id, roleId) {
-    const t = await api(`/topics/${id}${roleId ? `?roleId=${Number(roleId)}` : ''}`);
-    main.innerHTML = `<div id="lessonView">${roleId ? `<a class="back" href="#/curso/${Number(roleId)}">‹ Voltar ao curso</a>` : back()}<p class="muted">${h(t.discipline)}${t.navigation ? ` · Aula ${t.navigation.position} de ${t.navigation.total}` : ''}</p><h1>${h(t.title)}</h1>${t.status ? `<div class="inline"><label for="status">Situação da aula</label><select id="status">${Object.entries(STATUS).map(([v, [n]]) => `<option value="${v}"${v === t.status ? ' selected' : ''}>${n}</option>`).join('')}</select>${tip('Marque como você está nesta aula. A escolha é salva na hora e atualiza o progresso do curso.')}</div>` : ''}<div data-panel="aula"><div class="card lesson">${md(t.summary_md)}</div>${materials(t.files)}</div><div data-panel="cards" hidden></div><div data-panel="questoes" hidden></div></div>`;
+    const t = await api(`/topics/${id}`);
+    main.innerHTML = `<div id="lessonView">${back()}<p class="muted">${h(t.discipline)}</p><h1>${h(t.title)}</h1>${t.status ? `<div class="inline"><label for="status">Situação da aula</label><select id="status">${Object.entries(STATUS).map(([v, [n]]) => `<option value="${v}"${v === t.status ? ' selected' : ''}>${n}</option>`).join('')}</select>${tip('Marque como você está nesta aula. A escolha é salva na hora e atualiza o progresso do curso.')}</div>` : ''}<div data-panel="aula"><div class="card lesson">${md(t.summary_md)}</div>${materials(t.files)}</div><div data-panel="cards" hidden></div><div data-panel="questoes" hidden></div></div>`;
     const focus = Object.assign(document.createElement('button'), { type: 'button', className: 'focus-btn' });
     const paint = () => {
       const on = document.body.classList.contains('focus-lesson');
@@ -459,42 +351,12 @@ const views = {
       status.disabled = false;
     };
     if (t.color) main.querySelector('.lesson').style.setProperty('--accent', t.color);
-    let paintLessonBar = () => {};
     const conclude = async () => {
       if (!t.status) { toast('Entre na sua conta para concluir a aula.', 'error'); return ''; }
       try { await api(`/my/topics/${Number(id)}/status`, 'PUT', { status: 'concluido' }); } catch (err) { toast(err.message, 'error'); return ''; }
-      t.status = 'concluido';
       if (status) status.value = 'concluido';
-      paintLessonBar();
       return 'Aula concluída ✓ As questões respondidas voltam em Revisões';
     };
-    if (t.navigation || t.status) {
-      const nav = t.navigation ?? {};
-      const bar = document.createElement('nav');
-      bar.className = 'lesson-bar';
-      bar.setAttribute('aria-label', 'Navegação da aula');
-      const side = (item, label, arrow) => item
-        ? `<a class="btn ghost" href="#/topico/${item.id}/${Number(roleId)}" title="${h(item.title)}">${arrow} ${label}</a>`
-        : `<span class="btn ghost is-disabled" aria-disabled="true">${arrow} ${label}</span>`;
-      bar.innerHTML = `${side(nav.previous, 'Anterior', '‹')}<span class="lesson-bar-center"></span>${side(nav.next, 'Próxima', '›')}`;
-      const center = bar.querySelector('.lesson-bar-center');
-      paintLessonBar = () => {
-        if (!t.status) {
-          center.innerHTML = roleId ? `<a class="btn" href="#/comprar/${Number(roleId)}">Comprar o curso completo</a>` : '';
-          return;
-        }
-        if (t.status === 'concluido') {
-          center.innerHTML = '<span class="tag done">Aula concluída ✓</span>';
-          return;
-        }
-        const button = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Concluir aula' });
-        button.onclick = () => busy(button, 'Salvando…', async () => { if (await conclude()) toast('Aula concluída. Bom estudo!', 'ok'); });
-        center.replaceChildren(button);
-      };
-      paintLessonBar();
-      main.append(bar);
-      document.body.classList.add('has-lesson-bar');
-    }
     if (!mountLesson(main.querySelector('.lesson'), { questions: t.questions, card: (q) => questionCard(q, roleId), conclude })) addTabs(main.querySelector('.lesson'));
     if (t.references_json?.length) main.querySelector('.lesson').insertAdjacentHTML('afterend', `<section class="card refs"><h2>Referências</h2><ul>${t.references_json.map((r) => `<li>${[r.author, r.title, r.edition, r.publisher, r.year].filter(Boolean).map((v) => h(v.replace(/\.$/, ''))).join('. ')}.${r.url ? ` <a href="${h(r.url)}" target="_blank" rel="noopener noreferrer">Acessar</a>` : ''}</li>`).join('')}</ul></section>`);
     studyTabs(main.querySelector('#lessonView'), t, roleId);
@@ -511,7 +373,7 @@ const views = {
       main.innerHTML = '<h1>Caderno de erros</h1>';
     }
     if (!data.length) main.insertAdjacentHTML('beforeend', '<p class="card">Nenhuma questão no caderno. Muito bem!</p>');
-    else main.append(questionSession(data, { inBook: true, finishLabel: roleId ? 'Voltar ao curso' : 'Ir para Hoje', finishHref: roleId ? `#/curso/${Number(roleId)}` : '#/inicio' }));
+    main.append(...data.map((q) => questionCard(q, q.answer_role_id, true)));
   },
   async link(token, mode) {
     history.replaceState(null, '', '#/link'); // tira o token do histórico
@@ -617,8 +479,6 @@ function account(on, admin = false) {
   document.querySelector('#adm').hidden = !admin;
   document.querySelector('#mine').hidden = !on;
   document.querySelector('#rev').hidden = !on;
-  document.querySelector('.mobile-nav').hidden = !on;
-  document.body.classList.toggle('has-mobile-nav', on);
 }
 const notes = document.querySelector('#notes');
 document.querySelector('#bell').onclick = async () => {
@@ -662,7 +522,7 @@ function studyTabs(view, t, roleId) {
   if (cards.length) deck(panel('cards'), cards, (c, knew) => { if (t.status) api('/my/cards', 'POST', { topicId: t.id, front: c.front, knew }).catch(() => {}); });
   panel('questoes').append(...t.questions.map((q) => questionCard(q, roleId)));
   const bar = Object.assign(document.createElement('div'), { className: 'tabs study-tabs' });
-  for (const [name, label, count] of [['aula', 'Aula', 1], ['cards', `Flashcards (${cards.length})`, cards.length], ['questoes', `Questões (${t.questions.length})`, t.questions.length]]) {
+  for (const [name, label, count] of [['aula', '📘 Aula', 1], ['cards', `🗂️ Flashcards (${cards.length})`, cards.length], ['questoes', `✏️ Questões (${t.questions.length})`, t.questions.length]]) {
     if (!count) continue;
     const tab = Object.assign(document.createElement('button'), { type: 'button', className: 'ghost', textContent: label });
     tab.setAttribute('aria-pressed', name === 'aula');
@@ -697,23 +557,16 @@ function addTabs(lesson) {
   pick(null, bar.firstChild);
 }
 
-const PAGE_TITLES = { '': 'Estudo para concursos públicos', inicio: 'Hoje', cursos: 'Meus cursos', curso: 'Meu curso', topico: 'Aula', revisoes: 'Revisões de hoje', revisar: 'Revisões de hoje', cartoes: 'Flashcards', erros: 'Caderno de erros', concursos: 'Concursos', concurso: 'Concurso', comprar: 'Comprar o curso', pedido: 'Seu pedido', entrar: 'Entrar', senha: 'Complete seu cadastro', sobre: 'Sobre', contato: 'Contato', privacidade: 'Política de Privacidade', estorno: 'Solicitar reembolso', link: 'Acesso ao curso' };
 async function render() {
   const [, name = '', ...args] = location.hash.split('/');
-  document.body.classList.remove('has-lesson-bar');
-  const tab = ['entrar', 'link'].includes(name) ? '#/entrar' : ['inicio', 'curso', 'erros', 'revisar', 'cartoes', 'topico'].includes(name) ? '#/inicio' : name === 'concurso' ? '#/concursos' : `#/${name}`;
-  document.querySelectorAll('header nav a').forEach((a) => a.toggleAttribute('aria-current', a.getAttribute('href') === tab));
-  const mobile = name === 'cursos' || name === 'curso' ? 'cursos' : ['revisoes', 'revisar', 'erros', 'cartoes'].includes(name) ? 'revisoes' : ['entrar', 'senha', 'estorno'].includes(name) ? 'conta' : 'inicio';
-  document.querySelectorAll('.mobile-nav a').forEach((a) => a.toggleAttribute('aria-current', a.dataset.mobile === mobile));
+  const tab = ['entrar', 'link'].includes(name) ? '#/entrar' : ['inicio', 'curso', 'erros', 'revisar'].includes(name) ? '#/inicio' : name === 'concurso' ? '#/concursos' : `#/${name}`;
+  document.querySelectorAll('nav a').forEach((a) => a.toggleAttribute('aria-current', a.getAttribute('href') === tab));
   scrollTo(0, 0);
   trackView(name, args[0]);
   document.body.classList.remove('focus-lesson');
   getMe().then(async (me) => { if (me.authenticated && name !== 'revisoes' && !['link', 'senha'].includes(name)) badge((await api('/my/reviews')).total); }).catch(() => {});
   main.innerHTML = '<p class="wait">Carregando…</p>';
   try { await (views[name] ?? views[''])(...args); } catch (err) { main.innerHTML = `<p class="card">${h(err.message)}</p>`; }
-  const heading = main.querySelector('h1');
-  document.title = `${heading?.textContent?.trim() || PAGE_TITLES[name] || 'Curso Certo'} · Curso Certo`;
-  if (heading) { heading.tabIndex = -1; heading.focus({ preventScroll: true }); }
 }
 // volta do Mercado Pago
 if (new URLSearchParams(location.search).has('retorno')) history.replaceState(null, '', '/#/pedido');
@@ -736,7 +589,6 @@ function askCookies() {
 const prefs = Object.assign(document.createElement('button'), { type: 'button', className: 'ghost cookie-link', textContent: 'Preferências de cookies', onclick: askCookies });
 document.querySelector('footer').append(prefs);
 if (!readCookie('cc_consent')) askCookies();
-document.querySelector('.skip-link')?.addEventListener('click', (e) => { e.preventDefault(); main.focus(); });
 addEventListener('hashchange', render);
 render();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js');

@@ -1,0 +1,98 @@
+/* Tema "caderno de estudo": carregado por último */
+:root{--ink:#0d1b2a;--action:#007a52;--green:#00a36c;--bg:#f5f8f7;--line:#dfe7e4;--muted:#526373;--soft:#e8f5ef;--paper:#fff;
+--ui:"Source Sans 3",system-ui,sans-serif;--read:"Source Serif 4",Georgia,serif;--read-size:1.125rem}
+body{font-family:var(--ui);font-size:1.0625rem;overflow-wrap:break-word;-webkit-text-size-adjust:100%}
+h1,h2,h3{line-height:1.25;letter-spacing:-.015em;text-wrap:balance}h1{font-weight:700}
+header{box-shadow:none;background:#fffffff2;backdrop-filter:blur(8px)}
+header nav{align-items:center}nav a{border-radius:99px;font-weight:600}
+nav a[aria-current]{background:var(--soft);color:var(--action);box-shadow:none}
+.hero{background:var(--ink);border:0;border-radius:20px;padding:clamp(22px,5vw,44px)}
+.card,.steps li{border-radius:16px;box-shadow:0 1px 2px #0d1b2a0a}
+a.card{transition:border-color .15s}a.card:hover{border-color:var(--green)}
+.exam{border-left-width:1px}
+input,select,textarea,button,.btn{border-radius:12px}
+button,.btn{padding:9px 18px}button:hover,.btn:hover{transform:none}
+.tabs button,.ghost{font-weight:600}
+.tabs{background:#e9efed;padding:4px;border-radius:14px;width:fit-content;max-width:100%}
+main .tabs button{border:0;background:none;color:var(--muted)}
+main .tabs button[aria-current]{background:#fff;color:var(--ink);box-shadow:0 1px 4px #0d1b2a1f}
+.row>span:last-child{gap:8px}.opt{padding:14px 16px;line-height:1.5}
+.lessons{background:#fff;border:1px solid var(--line);border-radius:16px;padding:0 14px}.lessons li:first-child{border:0}
+
+/* leitura */
+#lessonView{max-width:46rem;margin-inline:auto}
+body .lesson{font:var(--read-size)/1.7 var(--read);background:var(--paper);padding:clamp(16px,4vw,40px);border-top-width:4px;hyphens:auto}
+.lesson h2,.lesson h3,.lesson h4{font-family:var(--ui);margin-top:1.6em}
+.lesson p,.lesson li{text-wrap:pretty}.lesson p{margin:0 0 1em}.lesson li{margin-bottom:.4em}
+.lesson button,.lesson table,.lesson small,.lesson .map,.lesson .flow{font-family:var(--ui)}
+.lesson table{font-size:.9em}.lesson img,.lesson svg{max-width:100%;height:auto}
+.lesson .box{border-left-width:3px;border-radius:10px;padding:12px 16px;margin:1.4em 0}
+.lesson .box.termo{max-width:100%}
+.reading{display:flex;justify-content:flex-end;gap:6px;margin:8px 0}
+main .reading button{width:auto;min-width:44px;background:#fff;color:var(--ink);border-color:var(--line)}
+body.sepia{--bg:#f1eadb;--paper:#fbf6e9}
+.tabbar{display:none}
+
+@media(max-width:600px){
+ body{padding-bottom:calc(64px + env(safe-area-inset-bottom,0px))}
+ main{padding-inline:12px}
+ header nav>a:not(#adm){display:none}
+ .lesson.card{margin-inline:-6px;padding:18px 14px}
+ body .lesson{hyphens:auto}
+ .tabbar{display:flex;position:fixed;inset:auto 0 0;z-index:12;flex-wrap:nowrap;background:#fff;border-top:1px solid var(--line);padding:4px 4px calc(4px + env(safe-area-inset-bottom,0px))}
+ .tabbar a{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:.75rem;padding:6px 0;border-radius:12px}
+ .tabbar svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+ body:has(#mine[hidden]) .tabbar .auth,body.focus-lesson .tabbar,body:has(.ed) .tabbar,body.admin .tabbar{display:none}
+ body.focus-lesson{padding-bottom:0}
+ main button.float{bottom:calc(76px + env(safe-area-inset-bottom,0px))}
+ .toasts,#msg{bottom:calc(72px + env(safe-area-inset-bottom,0px))}
+}
+
+/* continuar de onde parei */
+.resume{display:flex;flex-direction:column;gap:4px;border-left:5px solid var(--action);color:var(--ink);text-decoration:none;padding:20px}
+.resume small{color:var(--muted)}.resume b{font-size:1.3rem;line-height:1.3}
+.resume .btn{align-self:flex-start;margin-top:10px;color:#fff;text-align:center}
+@media(max-width:600px){.resume .btn{align-self:stretch}}
+details.card>summary.split{display:flex;cursor:pointer}summary.split::before{content:"▸";color:var(--muted)}
+details[open]>summary.split::before{content:"▾"}summary.split h3{flex:1;margin:0}details.card .lessons{border:0;padding:0;margin-top:10px}
+
+/* cores das aulas: verde = ação, petróleo = conceito, âmbar = atenção */
+.lesson .box.termo,.flip>span>span{background:#edf4f6;border-color:#24606b}
+.fig span,.flow li{border-color:#24606b}
+.timeline{background-image:linear-gradient(#b45309,#b45309)}.timeline span,.map>ul{border-color:#b45309}
+.fig i,.flow em,.flow li:not(:last-child)::after{color:#b45309}
+.lesson .mermaid .flowchart-link{stroke:#b45309!important}
+.box.atencao{border-color:#b45309}.flip>span>span+span{border-color:#b45309}
+.azul{--c:#24606b}.amarelo{--c:#b45309}
+
+/* ícones */
+button>.ic,.btn>.ic,h2>.ic,summary>.ic,nav a>.ic{margin-right:7px}h2>.ic{color:var(--action)}
+
+/* painel administrativo */
+body.admin{font-size:1rem}body.admin main,body.admin header>div{max-width:1240px}
+.admin .card{padding:18px 20px}.admin h2{margin-top:20px}
+.admin .steps-nav{background:#fff;border:1px solid var(--line);border-radius:14px;padding:8px}
+.admin .row{padding:12px 0}.admin .table,.admin table{background:#fff}
+.admin button,.admin .btn{min-height:40px;padding:7px 14px}
+.admin .ghost:hover{background:var(--soft);border-color:var(--action)}
+@media(min-width:900px){
+ body.admin main:has(>.tabs){display:grid;grid-template-columns:220px minmax(0,1fr);column-gap:24px;align-content:start}
+ .admin main>*{grid-column:2}
+ .admin main>.tabs{grid-column:1;grid-row:1/span 60;align-self:start;position:sticky;top:76px;flex-direction:column;width:auto;background:#fff;border:1px solid var(--line);padding:8px;margin-top:12px}
+ .admin main>.tabs button{text-align:left;justify-content:flex-start}
+ .admin main>.tabs button[aria-current]{background:var(--soft);color:var(--action);box-shadow:none}
+}
+@media(max-width:899px){.admin .tabs{flex-wrap:nowrap;overflow-x:auto;width:auto}.admin .tabs button{flex:none;width:auto}}
+
+/* contato flutuante */
+.wa{position:fixed;right:16px;bottom:16px;z-index:11;display:flex;align-items:center;gap:8px;padding:12px 18px;border-radius:99px;background:#0b6b50;color:#fff;font-weight:700;text-decoration:none;box-shadow:0 6px 20px #0d1b2a40}
+.wa svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round}
+body:has(main button.float) .wa{right:auto;left:16px}
+body.focus-lesson .wa,body:has(.ed) .wa{display:none}
+@media(max-width:600px){
+ .wa{bottom:calc(76px + env(safe-area-inset-bottom,0px));padding:13px}.wa span{display:none}
+ body:has(#lessonView) .wa{display:none}
+}
+@media print{.wa{display:none}}
+.wa{width:56px;height:56px;padding:0;justify-content:center;border-radius:50%}.wa svg{width:28px;height:28px}.wa img{width:32px;height:32px}
+@media(max-width:600px){.wa{width:52px;height:52px;padding:0}}

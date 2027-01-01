@@ -10,7 +10,7 @@
 .xstats b{display:block;font-size:1.8rem;line-height:1.2;color:#7ef0c2}.xstats span{font-size:.85rem}
 .xactions{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 0}.xactions .ghost{background:transparent;border-color:#ffffff66;color:#fff}
 .xnav{position:sticky;top:var(--head);z-index:2;display:flex;flex-wrap:nowrap;gap:6px;overflow-x:auto;padding:10px 0;background:#f5f8f7}
-.xnav button,main .xnav button{flex:none;width:auto;min-height:44px;padding:8px 14px;border-radius:99px;background:#fff;color:var(--ink);border-color:var(--line);font-weight:500;font-size:.9rem}
+.xnav button,main .xnav button{flex:none;width:auto;min-height:36px;padding:4px 14px;border-radius:99px;background:#fff;color:var(--ink);border-color:var(--line);font-weight:500;font-size:.9rem}
 .xsec{scroll-margin-top:132px}.xsec>h2{display:flex;align-items:center;gap:10px;margin-top:32px}
 .xsec>h2::before{content:"";width:6px;height:1.2em;border-radius:3px;background:var(--green)}
 .xintro{font-size:1.08rem}

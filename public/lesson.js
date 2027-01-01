@@ -1,4 +1,4 @@
-// Linha do tempo, Aula | Resumo e interações do layout de aula
+// Linha do tempo e interações do layout de aula
 const STAGES = ['mapa', 'entenda', 'decida', 'treine', 'resumo'];
 const el = (tag, props) => Object.assign(document.createElement(tag), props);
 
@@ -17,15 +17,8 @@ export function mountLesson(lesson, { questions = [], card, conclude }) {
     dot[name].onclick = () => stage(name).scrollIntoView({ behavior: 'smooth' });
     nav.append(dot[name]);
   });
-  const mode = el('div', { className: 'mode tabs' });
-  for (const [label, compact] of [['Aula completa', false], ['Versão resumida', true]]) {
-    const b = el('button', { type: 'button', textContent: label });
-    b.setAttribute('aria-pressed', !compact);
-    b.onclick = () => { lesson.classList.toggle('compact', compact); for (const x of mode.children) x.setAttribute('aria-pressed', x === b); };
-    mode.append(b);
-  }
   const top = el('div', { className: 'lesson-top' });
-  top.append(mode, nav);
+  top.append(nav);
   lesson.before(top);
   const header = document.querySelector('header');
   new ResizeObserver(() => { top.style.top = `${header.offsetHeight}px`; }).observe(header);
