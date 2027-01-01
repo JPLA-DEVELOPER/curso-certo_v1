@@ -10,3 +10,12 @@ export const saveModel = async (model) => {
   else await pool.query("DELETE FROM app_settings WHERE key = 'gemini_model'");
   return { ok: true };
 };
+
+export const lessonStyle = async () => (await pool.query("SELECT value FROM app_settings WHERE key = 'lesson_style'")).rows[0]?.value ?? '';
+// texto vazio volta ao estilo padrão
+export const saveLessonStyle = async (style) => {
+  if (style) await pool.query(`INSERT INTO app_settings (key, value) VALUES ('lesson_style', $1)
+    ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = now()`, [style]);
+  else await pool.query("DELETE FROM app_settings WHERE key = 'lesson_style'");
+  return { ok: true };
+};

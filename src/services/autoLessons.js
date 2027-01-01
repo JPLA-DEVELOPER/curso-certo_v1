@@ -1,4 +1,5 @@
-import { checkpoint } from './taskContext.js';
+import { reason } from './errorReason.js';
+import { checkpoint, inBackground, report } from './taskContext.js';
 import { aiFetch } from './aiRouter.js';
 import { askLocal, routeFor } from './localAi.js';
 import { env } from '../config/env.js';
@@ -64,8 +65,10 @@ export async function searchSources(query) {
 
 async function addFound(topicId, query) {
   let added = 0;
+  await report('Pesquisando fontes na internet');
   for (const found of await searchSources(query)) { // já vêm com as confiáveis na frente
     if (added === 3) break;
+    await report(`Lendo a fonte ${found.domain}`);
     const content = await readLink(found.url).catch(() => null);
     if (!content || (content.mime === 'application/pdf' && content.data.length > 4e6)) continue;
     await prompts.addSource(topicId, { title: found.domain, url: found.url, ...content });
@@ -83,11 +86,12 @@ export async function autoLesson({ topicId, instructions, enqueue, step, resume 
   const excerpt = queued?.excerpt ?? saved?.data?.toString() ?? t.title;
 
   if (!(resume && t.written)) {
-  await step('Etapa 1 de 3: buscando fontes confiáveis');
+  await step('Etapa 1 de 3: conferindo as fontes');
   const { own, general } = await sourceScope(topicId);
   let sourceText = '';
   if (!own && general) {
     // a web só entra para o que as fontes da disciplina não cobrem
+    await step('Etapa 1 de 3: planejando a aula');
     let plan = await makePlan(topicId, excerpt);
     if (plan.missing.length && await addFound(topicId, `${t.discipline}: ${plan.missing.join('; ')}`).catch(() => 0)) plan = await makePlan(topicId, excerpt);
     sourceText = planText(plan.sections, plan.missing);
@@ -103,9 +107,13 @@ export async function autoLesson({ topicId, instructions, enqueue, step, resume 
   const stop = () => checkpoint().catch(async (err) => { await dropJob(id); throw err; });
   for (;;) {
     await stop();
-    const job = (await pool.query('SELECT status, last_error FROM generation_jobs WHERE id = $1', [id])).rows[0];
+    const job = (await pool.query('SELECT status, attempts, last_error, next_run_at FROM generation_jobs WHERE id = $1', [id])).rows[0];
     if (job?.status === 'done') break;
-    if (!job || job.status === 'failed') throw new Error(`Etapa 2: a geração falhou. ${job?.last_error ?? ''}`);
+    if (job?.status === 'retry') {
+      const at = new Date(job.next_run_at).toLocaleTimeString('pt-BR', { timeZone: 'America/Fortaleza', hour: '2-digit', minute: '2-digit' });
+      await report(`Etapa 2 de 3: a tentativa ${job.attempts} falhou (${job.last_error}). Nova tentativa às ${at}`);
+    }
+    if (!job || job.status === 'failed') throw new Error(`Etapa 2: a geração do texto falhou. ${job?.last_error ?? 'O pedido foi excluído.'}`);
     if (Date.now() > deadline) throw new Error('Etapa 2: demorou demais. O pedido continua em "Gerações por IA"; revise a aula quando terminar.');
     await createWorker({ repo: { ...jobs, claim: () => jobs.claim(30, id) }, model, intervalMs: env.GEMINI_MIN_INTERVAL_MS, log: logger, layout: true,
       generate: createGemini({ apiKey: env.GEMINI_API_KEY, model, task: 'aula' }) })(Date.now() + 5 * 60_000);
@@ -117,11 +125,12 @@ export async function autoLesson({ topicId, instructions, enqueue, step, resume 
 
   await step('Etapa 3 de 3: revisando a aula');
   const last = await lastReview(topicId);
-  const { issues } = last.issues && !last.stale ? last : await reviewTopic(topicId).catch((err) => { throw new Error(`Etapa 3: a aula foi gerada, mas a revisão falhou (${err.message}). Peça a revisão na aula.`); });
+  const { issues } = last.issues && !last.stale ? last : await reviewTopic(topicId).catch((err) => { throw new Error(`Etapa 3: a aula foi gerada, mas a revisão falhou (${reason(err)}). Peça a revisão na aula.`); });
   return issues.length ? { level: 'warn', message: `Aula pronta com ${issues.length} apontamento(s) da revisão. Confira e publique.` } : { message: 'Aula pronta, sem inconsistências. Falta só publicar.' };
 }
 
 async function prepare(item, enqueue) {
+  await report('Conferindo as fontes');
   const t = (await pool.query('SELECT title, discipline FROM topics WHERE id = $1', [item.topic_id])).rows[0];
   const have = await prompts.sources(item.topic_id);
   const { own, general } = await sourceScope(item.topic_id);
@@ -135,6 +144,7 @@ async function prepare(item, enqueue) {
   let sourceText = '';
   // só com fontes gerais, a cobertura é sempre conferida
   if (item.check_coverage || item.approve || (!own && general)) {
+    await report('Planejando a aula');
     const plan = await makePlan(item.topic_id, item.excerpt);
     // com lacuna ou com aprovação pedida, a aula espera o administrador
     if (item.approve || plan.missing.length) {
@@ -153,20 +163,22 @@ async function step(enqueue) {
       WHERE topic_id = (SELECT topic_id FROM auto_queue WHERE next_at <= now() AND attempts < 4 AND NOT held ORDER BY created_at, topic_id FOR UPDATE SKIP LOCKED LIMIT 1) RETURNING *`)).rows[0];
     if (item) {
       try {
-        if (await prepare(item, enqueue)) await pool.query('DELETE FROM auto_queue WHERE topic_id = $1', [item.topic_id]);
+        if (await inBackground(Number(item.topic_id), () => prepare(item, enqueue))) await pool.query('DELETE FROM auto_queue WHERE topic_id = $1', [item.topic_id]);
       } catch (err) {
         logger.error({ err, topicId: item.topic_id }, 'aula automática não preparada');
         // limite da API (429) ou sobrecarga (503) não gasta tentativa
         await pool.query(`UPDATE auto_queue SET last_error = $2, attempts = attempts - $3::int, next_at = now() + interval '30 minutes' WHERE topic_id = $1`,
-          [item.topic_id, String(err.message).slice(0, 300), [429, 503].includes(err.status) ? 1 : 0]);
+          [item.topic_id, reason(err).slice(0, 300), [429, 503].includes(err.status) ? 1 : 0]);
       }
       return true;
     }
   }
   if (await reviewNext()) return true;
   const model = await currentModel();
-  await createWorker({ repo: jobs, model, intervalMs: env.GEMINI_MIN_INTERVAL_MS, log: logger, layout: true,
-    generate: createGemini({ apiKey: env.GEMINI_API_KEY, model, task: 'aula' }) })(Date.now() + 60_000);
+  const job = await jobs.claim();
+  if (!job) return;
+  await inBackground(Number(job.topic_id), () => createWorker({ repo: { ...jobs, claim: async () => job }, model, intervalMs: env.GEMINI_MIN_INTERVAL_MS, log: logger, layout: true,
+    generate: createGemini({ apiKey: env.GEMINI_API_KEY, model, task: 'aula' }) })(Date.now() + 60_000));
 }
 
 // sem trabalho, a fila dorme e não consulta o banco (que assim pode suspender)

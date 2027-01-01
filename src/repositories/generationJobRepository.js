@@ -25,6 +25,7 @@ export async function claim(staleMinutes = 30, jobId = null) {
 export const context = (topicId) => one(
   `SELECT e.title AS exam, e.board, r.title AS role, t.discipline, t.title AS topic FROM topics t
    JOIN exams e ON e.id = t.exam_id LEFT JOIN roles r ON r.id = t.role_id WHERE t.id = $1`, [topicId]);
+export const style = async () => (await one("SELECT value FROM app_settings WHERE key = 'lesson_style'"))?.value ?? '';
 export const cached = async (key) => (await one('SELECT content FROM generated_content WHERE cache_key = $1', [key]))?.content ?? null;
 export const cache = (key, content, model) => pool.query(
   'INSERT INTO generated_content VALUES ($1,$2,$3) ON CONFLICT (cache_key) DO UPDATE SET content = $2, model = $3', [key, content, model]);

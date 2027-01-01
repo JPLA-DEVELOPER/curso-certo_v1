@@ -12,7 +12,6 @@ const phone = z.string().transform((v) => v.replace(/\D/g, '')).pipe(z.string().
 export const profile = { body: z.object({ name: personName, phone, state: z.string().regex(/^[A-Z]{2}$/) }).strict() };
 export const bySlug = { params: z.object({ slug: z.string().regex(/^[a-z0-9-]{1,120}$/) }) };
 export const byId = { params: z.object({ id }) };
-export const topic = { params: z.object({ id }), query: z.object({ roleId: id.optional() }).strict() };
 export const byQuestion = { params: z.object({ questionId: id }) };
 export const answer = { body: z.object({
   questionId: z.number().int().positive(),

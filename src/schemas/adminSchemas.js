@@ -26,7 +26,8 @@ newQuestion.body = newQuestion.body.refine((q) => (q.kind === 'certo_errado' ? !
   { path: ['answer'], message: 'o gabarito precisa ser uma das alternativas' });
 export const newFile = withId({ title: str(150), youtube: z.string().max(300).optional(), size: z.number().int().positive().max(500 * 1024 * 1024).optional(),
   mime: z.enum(['video/mp4', 'video/webm', 'audio/mpeg', 'audio/mp4', 'audio/x-m4a', 'audio/ogg', 'audio/wav', 'application/pdf', 'text/html']).optional() });
-export const prompt = body({ discipline: str(), instructions: str(10000), color: z.string().regex(/^#[0-9a-f]{6}$/i) });
+export const lessonStyle = body({ style: z.string().trim().max(8000) });
+export const prompt = body({ discipline: str(), instructions: z.string().trim().max(10000).default(''), color: z.string().regex(/^#[0-9a-f]{6}$/i) });
 // modelos que o administrador pode escolher no painel
 export const MODELS = ['gemini-helium', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'];
 export const aiModel = body({ model: z.enum(['', ...MODELS]) });

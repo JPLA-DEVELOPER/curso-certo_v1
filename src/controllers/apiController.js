@@ -4,7 +4,6 @@ import { progress } from '../services/progressService.js';
 import * as files from '../repositories/fileRepository.js';
 import { forTopic } from '../repositories/promptRepository.js';
 import * as progressRepo from '../repositories/progressRepository.js';
-import * as catalogRepo from '../repositories/catalogRepository.js';
 import * as userRepo from '../repositories/userRepository.js';
 import { readToken } from '../middlewares/auth.js';
 
@@ -34,12 +33,8 @@ export async function me(req, res) {
 export const exam = async (req, res) => res.json(await catalog.exam(req.valid.params.slug));
 export async function topic(req, res) {
   const lesson = await catalog.topic(req.userId, req.valid.params.id); // recusa antes de listar os materiais
-  const [list, prompt, navigation] = await Promise.all([
-    files.list(lesson.id),
-    forTopic(lesson.id),
-    catalogRepo.lessonNavigation(req.userId ?? null, lesson, req.valid.query.roleId),
-  ]);
-  res.set('Cache-Control', 'private, no-store').json({ ...lesson, files: list, color: prompt?.color, navigation, status: req.userId ? await progressRepo.topicStatus(req.userId, lesson.id) : null });
+  const [list, prompt] = await Promise.all([files.list(lesson.id), forTopic(lesson.id)]);
+  res.set('Cache-Control', 'private, no-store').json({ ...lesson, files: list, color: prompt?.color, status: req.userId ? await progressRepo.topicStatus(req.userId, lesson.id) : null });
 }
 export const answer = async (req, res) => res.json(await progress.answer(req.userId, req.valid.body));
 export const errorBook = async (req, res) => res.json({ data: await progress.errorBook(req.userId, req.valid.query) });

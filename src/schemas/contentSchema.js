@@ -19,6 +19,6 @@ const question = z.preprocess(letter, z.object({
     : q.options && new Set(q.options.map((o) => o.key)).size === q.options.length && q.options.some((o) => o.key === q.answer);
   if (!ok) ctx.addIssue({ code: 'custom', message: 'alternativas ou gabarito incoerentes' });
 }));
-export const contentSchema = z.object({ summary_md: text(200, 60000), questions: z.array(question).min(5).max(20), source_note: text(10, 500) }).strict();
+export const contentSchema = z.object({ summary_md: text(200, 60000), questions: z.array(question).min(10).max(30), source_note: text(10, 500) }).strict();
 // primeira metade de uma aula longa: o restante e as questões vêm na segunda chamada
 export const partSchema = z.object({ summary_md: text(200, 40000), pending_sections: z.array(text(2, 200)).min(1).max(20) });

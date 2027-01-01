@@ -17,6 +17,7 @@ import { pageContent, PAGE_PROMPT, PAGE_RULES } from '../services/examPageServic
 import * as files from '../repositories/fileRepository.js';
 import { createGemini, retryBusy } from '../services/geminiClient.js';
 import { r2Origin, r2Url } from '../services/r2.js';
+import { DEFAULT_STYLE, SYNTAX, layoutText } from '../services/layout.js';
 import * as prompts from '../repositories/promptRepository.js';
 import * as settings from '../repositories/settingsRepository.js';
 import { splitSyllabus, searchSources, autoLesson, wakeAuto, autoPaused, controlAuto, dropJob } from '../services/autoLessons.js';
@@ -32,8 +33,6 @@ import { makePlan } from '../services/lessonPlan.js';
 import { blocks } from '../services/aiRouter.js';
 import { readLink } from '../services/linkReader.js';
 import { createWorker, DEFAULT_PROMPT, FORMAT, PROMPT_VERSION } from '../services/generationWorkerService.js';
-import { layoutQualityForTopic, repairTopicLayout } from '../services/layoutQuality.js';
-import { validateLessonLayout } from '../services/layout.js';
 
 export async function enqueueTopic({ topicId, sourceText = '', instructions }) {
   const t = await repo.topicForJob(topicId);
@@ -44,7 +43,7 @@ export async function enqueueTopic({ topicId, sourceText = '', instructions }) {
   if (!sourceText && !sources.length) throw new HttpError(400, 'no_sources');
   if (sources.filter((x) => x.mime === 'application/pdf' && !x.chunked).reduce((n, x) => n + x.size, 0) > 14e6) throw new HttpError(400, 'sources_too_big');
   const text = instructions || (await prompts.forTopic(topicId))?.instructions || DEFAULT_PROMPT;
-  const sourceHash = createHash('sha256').update(JSON.stringify([sourceText, text, sources.map((x) => x.hash)])).digest('hex');
+  const sourceHash = createHash('sha256').update(JSON.stringify([sourceText, text, await settings.lessonStyle(), sources.map((x) => x.hash)])).digest('hex');
   const key = cacheKey({ examId: t.exam_id, roleId: t.role_id, topicSlug: t.slug, promptVersion: PROMPT_VERSION, sourceHash });
   const job = await jobs.enqueue({ examId: t.exam_id, roleId: t.role_id, topicSlug: t.slug, topicId: t.id, sourceText, sourceHash, cacheKey: key, maxAttempts: env.GEMINI_MAX_ATTEMPTS, instructions: text });
   if (job) { await jobs.forget(key); await jobs.forget(partKey(key)); }
@@ -59,7 +58,7 @@ const route = (fn) => async (req, res) => {
 };
 
 import * as queue from '../services/taskQueue.js';
-import { checkpoint } from '../services/taskContext.js';
+import { checkpoint, report } from '../services/taskContext.js';
 import * as local from '../services/localAi.js';
 import { adminRefunds } from './refunds.js';
 
@@ -68,13 +67,7 @@ export const admin = Router();
 admin.use((req, _res, next) => { if (req.method !== 'GET') wakeAuto(); next(); });
 admin.use(auth(), (req, _res, next) => { if (!req.isAdmin) throw new HttpError(403, 'forbidden'); next(); });
 admin.use('/refunds', adminRefunds);
-admin.get('/overview', route(async () => ({
-  ...(await repo.overview()),
-  pending_refunds: (await pool.query(`SELECT count(*)::int AS n FROM refund_requests f JOIN orders o ON o.id = f.order_id
-    WHERE f.resolved_at IS NULL AND o.status <> 'refunded'`)).rows[0].n,
-  reviews: Object.fromEntries((await pool.query('SELECT topic_id, jsonb_array_length(issues) AS n FROM topic_reviews WHERE issues IS NOT NULL')).rows.map((r) => [r.topic_id, r.n])),
-  ai: { model: await settings.savedModel(), models: s.MODELS, fallback: env.GEMINI_MODEL },
-})));
+admin.get('/overview', route(async () => ({ ...(await repo.overview()), reviews: Object.fromEntries((await pool.query('SELECT topic_id, jsonb_array_length(issues) AS n FROM topic_reviews WHERE issues IS NOT NULL')).rows.map((r) => [r.topic_id, r.n])), ai: { model: await settings.savedModel(), models: s.MODELS, fallback: env.GEMINI_MODEL } })));
 admin.put('/ai-model', validate(s.aiModel), route(({ body }) => settings.saveModel(body.model)));
 admin.post('/exams', validate(s.exam), route(({ body }) => repo.saveExam(body)));
 admin.put('/exams/:id/notice', validate(s.byId), express.raw({ type: 'application/pdf', limit: '8mb' }), async (req, res) => {
@@ -104,32 +97,9 @@ admin.post('/topics', validate(s.topic), route(({ body }) => repo.saveTopic(body
 admin.get('/topics/:id', validate(s.byId), route(async ({ params }) => {
   const topic = found(await repo.topic(params.id));
   const prompt = await prompts.forTopic(params.id);
-  return { ...topic, sources: await prompts.sources(params.id), instructions: prompt?.instructions ?? DEFAULT_PROMPT, color: prompt?.color, format: FORMAT, defaultPrompt: DEFAULT_PROMPT };
+  return { ...topic, sources: await prompts.sources(params.id), instructions: prompt?.instructions ?? DEFAULT_PROMPT, color: prompt?.color, format: `${layoutText(await settings.lessonStyle())}\n\n${FORMAT}`, defaultPrompt: DEFAULT_PROMPT };
 }));
-admin.put('/topics/:id', validate(s.review), route(async ({ params, body }) => {
-  if (body.published) {
-    const topic = found(await repo.topic(params.id));
-    const quality = validateLessonLayout(body.content_md, { questions: topic.questions ?? [] });
-    if (quality.severe) throw new HttpError(409, 'layout_quality');
-  }
-  return found(await repo.reviewTopic(params.id, body));
-}));
-admin.get('/topics/:id/layout-quality', validate(s.byId), route(async ({ params }) => found(await layoutQualityForTopic(params.id))));
-admin.post('/topics/:id/layout-repair', validate(s.byId), async (req, res) => {
-  if (!env.GEMINI_API_KEY) return res.status(400).json({ error: 'gemini_missing' });
-  const { id } = req.valid.params;
-  await repo.audit(req.userId, `POST ${req.path}`);
-  return res.status(202).json(await queue.submit({ kind: 'layout', label: 'Reparo do layout', topicId: id }, async () => {
-    const generate = retryBusy(createGemini({ apiKey: env.GEMINI_API_KEY, model: await settings.currentModel(), task: 'aula' }));
-    const result = await repairTopicLayout(id, generate);
-    return {
-      message: result.changed
-        ? `Layout reparado: ${result.before.score} → ${result.after.score}/100. Revise a aula antes de publicar.`
-        : `Layout já está pronto: ${result.after.score}/100.`,
-      level: result.after.ready ? 'ok' : 'warn',
-    };
-  }));
-});
+admin.put('/topics/:id', validate(s.review), route(async ({ params, body }) => found(await repo.reviewTopic(params.id, body))));
 admin.put('/questions/:id', validate(s.question), route(async ({ params, body }) => found(await repo.editQuestion(params.id, body))));
 admin.delete('/questions/:id', validate(s.byId), route(async ({ params }) => found(await repo.deleteQuestion(params.id))));
 const ai = (fn) => async (req, res) => {
@@ -213,8 +183,7 @@ admin.post('/drafts/publish', async (req, res) => {
   const failed = [];
   for (const id of (Array.isArray(req.body?.ids) ? req.body.ids : []).map(Number).filter(Number.isInteger).slice(0, 200)) {
     const t = await repo.topic(id);
-    const quality = t ? validateLessonLayout(t.content_md ?? '', { questions: t.questions ?? [] }) : null;
-    const ok = t && !quality.severe && await repo.reviewTopic(id, { id, content_md: t.content_md, source_note: t.source_note || 'Fontes da aula', published: true, is_free_sample: t.is_free_sample }).catch(() => null);
+    const ok = t && await repo.reviewTopic(id, { id, content_md: t.content_md, source_note: t.source_note || 'Fontes da aula', published: true, is_free_sample: t.is_free_sample }).catch(() => null);
     if (!ok) failed.push(t?.title ?? String(id));
   }
   await repo.audit(req.userId, 'POST /drafts/publish');
@@ -313,7 +282,7 @@ admin.post('/ai-local/reset', route(async () => { await local.resetState(); retu
 admin.get('/ai-status', async (_req, res) => res.json({ blocks: await blocks(), paid: Boolean(process.env.GEMINI_PAID_API_KEY) }));
 admin.post('/jobs', validate(s.job), route(({ body }) => enqueueTopic(body)));
 admin.post('/jobs/:id/retry', validate(s.byId), route(async ({ params }) => found(await repo.retryJob(params.id))));
-const GENERATED = { done: ['Rascunho gerado. Revise antes de publicar.', 'ok'], gated: ['A IA está ocupada. Tente em um minuto.', 'warn'], quota: ['Cota esgotada. O pedido continua na fila.', 'warn'], empty: ['Este pedido já está sendo processado pela fila automática.', 'warn'], topic_in_use: ['A aula está publicada ou já foi respondida.', 'warn'], error: ['A geração falhou. Veja o motivo em "Gerações por IA".', 'error'] };
+const GENERATED = { done: ['Rascunho gerado. Revise antes de publicar.', 'ok'], gated: ['A IA está ocupada. Tente em um minuto.', 'warn'], quota: ['Cota esgotada. O pedido continua na fila.', 'warn'], empty: ['Este pedido já está sendo processado pela fila automática.', 'warn'], topic_in_use: ['A aula está publicada ou já foi respondida.', 'warn'], error: ['A geração falhou.', 'error'] };
 admin.post('/jobs/:id/run', validate(s.byId), async (req, res) => {
   if (!env.GEMINI_API_KEY) return res.status(400).json({ error: 'gemini_missing' });
   const { id } = req.valid.params;
@@ -324,10 +293,12 @@ admin.post('/jobs/:id/run', validate(s.byId), async (req, res) => {
     const model = await settings.currentModel();
     const run = createWorker({ repo: { ...jobs, claim: () => jobs.claim(30, id) }, model, intervalMs: env.GEMINI_MIN_INTERVAL_MS,
       log: req.log, layout: true, generate: createGemini({ apiKey: env.GEMINI_API_KEY, model, task: 'aula' }) });
+    await report('Iniciando a geração');
     const outcome = await run(Date.now() + 5 * 60_000);
     await checkpoint().catch(async (err) => { await dropJob(id); throw err; });
     const [message, level] = GENERATED[outcome] ?? ['Concluído.', 'ok'];
-    return { message, level };
+    const why = ['error', 'quota'].includes(outcome) ? (await pool.query('SELECT last_error FROM generation_jobs WHERE id = $1', [id])).rows[0]?.last_error : null;
+    return { message: why ? `${message} Motivo: ${why}` : message, level };
   }));
 });
 admin.post('/topics/:id/files', validate(s.newFile), route(async ({ params, body }) => {
@@ -347,6 +318,8 @@ admin.delete('/files/:id', validate(s.byId), route(async ({ params }) => {
   if (file.storage_key && r2Origin) await fetch(r2Url('DELETE', file.storage_key, 60), { method: 'DELETE' }).catch(() => {});
   return { ok: true };
 }));
+admin.get('/lesson-style', route(async () => { const saved = await settings.lessonStyle(); return { style: saved || DEFAULT_STYLE, custom: Boolean(saved), syntax: SYNTAX }; }));
+admin.put('/lesson-style', validate(s.lessonStyle), route(({ body }) => settings.saveLessonStyle(body.style === DEFAULT_STYLE ? '' : body.style)));
 admin.put('/prompts', validate(s.prompt), route(({ body }) => prompts.save(body)));
 admin.delete('/prompts', validate(s.promptKey), route(({ body }) => prompts.remove(body.discipline)));
 admin.post('/topics/:id/sources', validate(s.newSource), route(async ({ params, body: { title: given, url, text } }) => {

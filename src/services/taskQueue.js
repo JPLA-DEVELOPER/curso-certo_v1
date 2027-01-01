@@ -1,5 +1,6 @@
 // Fila das tarefas de IA pedidas no painel: a resposta volta na hora e o trabalho segue no servidor.
-import { checkpoint, context, controls, Canceled } from './taskContext.js';
+import { checkpoint, context, controls, Canceled, live, report, reporters } from './taskContext.js';
+import { reason } from './errorReason.js';
 import { pool } from '../db/pool.js';
 import { logger } from '../config/logger.js';
 
@@ -26,15 +27,15 @@ const finish = (id, status, level, message, result) => pool.query('UPDATE ai_tas
 
 async function execute({ id, fn }) {
   try {
-    await pool.query("UPDATE ai_tasks SET status = 'running', started_at = now() WHERE id = $1", [id]);
-    const { message = 'Concluído.', level = 'ok', result } = (await context.run(id, () => fn(async (m) => { await checkpoint(); await pool.query('UPDATE ai_tasks SET message = $2 WHERE id = $1', [id, m]); }))) ?? {};
+    await pool.query("UPDATE ai_tasks SET status = 'running', started_at = now(), phase = 'Iniciando' WHERE id = $1", [id]);
+    reporters.set(id, (phase) => pool.query('UPDATE ai_tasks SET phase = $2 WHERE id = $1', [id, String(phase).slice(0, 400)]));
+    const { message = 'Concluído.', level = 'ok', result } = (await context.run(id, () => fn(async (m) => { await checkpoint(); await report(m); }))) ?? {};
     await finish(id, 'done', level, message, result);
   } catch (err) {
     if (err instanceof Canceled || controls.get(id) === 'cancel') return finish(id, 'canceled', 'warn', 'Cancelada.').catch(() => {});
     logger.error({ err, taskId: id }, 'tarefa de IA falhou');
-    const code = err.code && /^[a-z_]+$/.test(err.code) ? err.code : [429, 503].includes(err.status) ? 'ai_busy' : String(err.message);
-    await finish(id, 'error', 'error', code).catch(() => {});
-  }
+    await finish(id, 'error', 'error', reason(err)).catch(() => {});
+  } finally { reporters.delete(id); }
 }
 let autos = 0; // uma aula automática por vez, para sobrar lugar aos outros pedidos
 function pump() {
@@ -68,13 +69,23 @@ export async function submit({ kind, label, topicId = null, key = `${kind}:${top
 export async function tracked(kind, label, fn) {
   const id = await create(kind, label, null);
   await pool.query("UPDATE ai_tasks SET status = 'running' WHERE id = $1", [id]);
-  try { const out = await fn(); await finish(id, 'done', 'ok', 'Concluído.'); return out; } catch (err) { await finish(id, 'error', 'error', err.message); throw err; }
+  try { const out = await fn(); await finish(id, 'done', 'ok', 'Concluído.'); return out; } catch (err) { await finish(id, 'error', 'error', reason(err)); throw err; }
 }
 export async function list() {
   await resume();
-  const tasks = (await pool.query('SELECT id::int, kind, label, topic_id::int, status, level, message, created_at, started_at, finished_at FROM ai_tasks WHERE NOT dismissed ORDER BY id DESC LIMIT 100')).rows;
+  const tasks = (await pool.query('SELECT id::int, kind, label, topic_id::int, status, level, message, phase, created_at, started_at, finished_at FROM ai_tasks WHERE NOT dismissed ORDER BY id DESC LIMIT 100')).rows;
   const auto = (await pool.query(`SELECT (SELECT count(*)::int FROM generation_jobs WHERE status IN ('pending','running','retry')) AS lessons, (SELECT count(*)::int FROM auto_queue WHERE NOT held AND attempts < 4) AS preparing`)).rows[0];
-  return { tasks, auto };
+  // o que roda ou parou na fila automática, fora das tarefas pedidas no painel
+  const shown = new Set(tasks.filter((t) => ['queued', 'running', 'paused'].includes(t.status)).map((t) => t.topic_id));
+  const jobs = (await pool.query(`SELECT t.id::int AS topic_id, t.title, j.status, j.attempts, j.last_error, j.next_run_at FROM generation_jobs j JOIN topics t ON t.id = j.topic_id
+    WHERE j.status IN ('pending','running','retry') OR (j.status = 'failed' AND j.updated_at > now() - interval '2 days') ORDER BY j.updated_at DESC LIMIT 30`)).rows;
+  const preparing = (await pool.query('SELECT t.id::int AS topic_id, t.title, q.attempts, q.last_error, q.held, q.next_at FROM auto_queue q JOIN topics t ON t.id = q.topic_id ORDER BY q.created_at LIMIT 30')).rows;
+  const queue = [...jobs, ...preparing.map((q) => ({ ...q, status: q.held ? 'held' : q.attempts >= 4 ? 'failed' : 'preparing', next_run_at: q.next_at }))]
+    .filter((q) => !shown.has(q.topic_id)).map((q) => ({ ...q, phase: live.get(q.topic_id) ?? null }));
+  for (const [topic, phase] of live) if (!shown.has(topic) && !queue.some((q) => q.topic_id === topic)) {
+    queue.unshift({ topic_id: topic, title: (await pool.query('SELECT title FROM topics WHERE id = $1', [topic])).rows[0]?.title ?? `Aula ${topic}`, status: 'running', phase });
+  }
+  return { tasks, auto, queue };
 }
 // sem id, fecha todas as terminadas
 export const dismiss = (id = null) => pool.query("UPDATE ai_tasks SET dismissed = true WHERE status IN ('done','error','canceled') AND ($1::bigint IS NULL OR id = $1)", [id]);

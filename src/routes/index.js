@@ -61,7 +61,7 @@ router.post('/api/auth/login', sensitive, validate(s.credentials), api.login);
 router.post('/api/auth/logout', auth(), api.logout);
 router.get('/api/auth/me', auth({ required: false }), api.me);
 router.get('/api/files/:id', serveFile);
-router.get('/api/topics/:id', auth({ required: false }), validate(s.topic), api.topic);
+router.get('/api/topics/:id', auth({ required: false }), validate(s.byId), api.topic);
 router.put('/api/my/topics/:id/status', auth(), validate(s.topicStatus), api.setStatus);
 router.post('/api/progress/answer', auth(), validate(s.answer), api.answer);
 router.get('/api/error-book', auth(), validate(s.paging), api.errorBook);
@@ -83,7 +83,6 @@ router.get('/api/my/courses/:id', auth(), validate(s.byId), student.detail);
 router.get('/api/my/courses/:id/errors', auth(), validate(s.byId), student.questions('erros'));
 router.get('/api/my/courses/:id/reviews', auth(), validate(s.byId), student.questions('revisao'));
 
-router.get('/api/checkout/roles/:id', validate(s.byId), checkout.summary);
 router.post('/api/checkout/pix', limiter('checkout', 8, 600, true), validate(s.checkout), checkout.pix);
 router.post('/api/checkout/link', limiter('checkout', 8, 600, true), validate(s.checkout), checkout.link);
 router.post('/api/checkout/status', validate(s.orderStatus), checkout.status);
