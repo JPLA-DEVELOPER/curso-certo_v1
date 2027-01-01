@@ -1,4 +1,5 @@
 // Fila de IA no painel: botão flutuante, lista das tarefas e aviso ao terminar.
+import { ic } from '/icons.js';
 const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const STATUS = { paused: 'Pausada', canceled: 'Cancelada', queued: 'Na fila', running: 'Executando', done: 'Concluída', error: 'Falhou' };
 const callbacks = new Map();
@@ -7,9 +8,9 @@ let control, dismiss, load, notify, explain, timer, box, panel, toggle, seen;
 export function startTasks(options) {
   ({ load, notify, explain, dismiss, control } = options);
   if (box) return refresh();
-  toggle = make('button', { type: 'button', className: 'task-toggle', textContent: '✨', title: 'Tarefas de IA', onclick: () => { panel.hidden = !panel.hidden; if (!panel.hidden) refresh(); } });
+  toggle = make('button', { type: 'button', className: 'task-toggle', innerHTML: ic('sparkles'), title: 'Tarefas de IA', onclick: () => { panel.hidden = !panel.hidden; if (!panel.hidden) refresh(); } });
   panel = make('div', { className: 'card task-panel', hidden: true });
-  box = document.body.appendChild(make('div', { className: 'task-box' }, panel, toggle));
+  box = (document.querySelector('header > div') ?? document.body).appendChild(make('div', { className: 'task-box' }, panel, toggle));
   return refresh();
 }
 export function watch(id, done) {
@@ -39,7 +40,7 @@ export async function refresh() {
       callbacks.delete(t.id);
     }
     for (const t of open) seen.add(t.id);
-    toggle.replaceChildren(active ? '⏳' : '✨', ...(active ? [make('span', { textContent: active })] : []));
+    toggle.innerHTML = ic('sparkles') + (active ? `<span>${Number(active)}</span>` : '');
     toggle.setAttribute('aria-label', `Tarefas de IA${active ? `: ${active} em andamento` : ''}`);
     const close = (id) => async () => { await dismiss(id); await refresh(); };
     const finished = tasks.some((t) => !open.includes(t));

@@ -96,3 +96,22 @@ body.focus-lesson .wa,body:has(.ed) .wa{display:none}
 @media print{.wa{display:none}}
 .wa{width:56px;height:56px;padding:0;justify-content:center;border-radius:50%}.wa svg{width:28px;height:28px}.wa img{width:32px;height:32px}
 @media(max-width:600px){.wa{width:52px;height:52px;padding:0}}
+
+/* menu superior numa só linha: logo ao lado dos itens */
+header>div{flex-wrap:nowrap;gap:10px;padding-block:8px}
+header .brand{flex:none;font-size:0;gap:0}
+header nav{flex:1;min-width:0;width:auto;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+header nav>:first-child{margin-left:auto}header nav>*{flex:none;white-space:nowrap}
+header nav a{padding:7px 10px;font-size:.95rem}
+@media(max-width:600px){header nav>a.keep{display:inline-flex;align-items:center}}
+
+/* botão de tarefas de IA, discreto no cabeçalho do painel */
+header .task-box{position:relative;left:auto;bottom:auto;flex:none;z-index:20}
+header button.task-toggle{width:34px;height:34px;min-height:0;box-shadow:none;border:0;background:none;color:var(--muted)}
+header .task-toggle .ic{margin:0}
+header .task-panel{position:absolute;right:0;top:calc(100% + 8px)}
+
+/* aula: linha do tempo rola com a página; texto justificado */
+.lesson-top{position:static}
+body .lesson p,body .lesson li{text-align:justify;hyphens:auto;max-width:none}
+body .lesson .map li,body .lesson .flow li{text-align:left}
