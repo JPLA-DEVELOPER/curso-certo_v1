@@ -1,8 +1,8 @@
 // Estudo sem internet: guarda as leituras do aluno no aparelho e envia o que ficou pendente
 const net = window.fetch.bind(window);
 const DATA = 'cc-data';
-const READ = /^\/api\/(me|site|topics\/\d+|my\/(courses(\/\d+)?|reviews|cards|syllabus\/\d+|topics\/\d+\/summary)|error-book)(\?|$)/;
-const WRITE = /^\/api\/(my\/(topics\/\d+\/summary|reviews|syllabus\/\d+)|error-book\/\d+)$/;
+const READ = /^\/api\/(auth\/me|site|topics\/\d+|my\/(courses(\/\d+(\/(cards|errors|reviews))?)?|reviews|cards|syllabus\/\d+|topics\/\d+\/summary)|error-book)(\?|$)/;
+const WRITE = /^\/api\/(my\/(topics\/\d+\/summary|reviews|syllabus\/\d+|topics\/\d+\/status)|error-book\/\d+)$/;
 const json = (d) => new Response(JSON.stringify(d), { headers: { 'Content-Type': 'application/json' } });
 const queue = () => { try { return JSON.parse(localStorage.getItem('cc-queue')) ?? []; } catch { return []; } };
 const keep = (q) => localStorage.setItem('cc-queue', JSON.stringify(q));
@@ -67,9 +67,10 @@ async function download() {
   try {
     const courses = await get('/my/courses');
     if (!Array.isArray(courses) || !courses.length) return;
-    await get('/me'); await get('/my/reviews'); await get('/my/cards');
+    await get('/auth/me'); await get('/my/reviews'); await get('/my/cards');
     for (const c of courses) {
       const detail = await get(`/my/courses/${c.role_id}`);
+      for (const part of ['cards', 'errors', 'reviews']) await get(`/my/courses/${c.role_id}/${part}`);
       for (const l of detail?.disciplines.flatMap((d) => d.lessons) ?? []) {
         if (!navigator.onLine) return;
         await get(`/topics/${l.id}`); await get(`/my/topics/${l.id}/summary`);
