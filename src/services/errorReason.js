@@ -9,7 +9,7 @@ export function reason(err) {
   const status = err?.status ?? Number(/(?:Gemini|revisor) (\d{3})/.exec(text)?.[1]);
   if (status === 429) return 'Limite de pedidos da IA atingido (por minuto ou por dia).';
   if (status === 503) return 'A IA está sobrecarregada no momento.';
-  if ([400, 401, 403].includes(status)) return `A IA recusou o pedido (erro ${status}). Confira a chave GEMINI_API_KEY, o modelo escolhido e o tamanho das fontes.`;
+  if ([400, 401, 403].includes(status)) return `A IA recusou o pedido (erro ${status}). Confira a chave GEMINI_API_KEY, o modelo escolhido e o tamanho das fontes.${err?.detail ? ` Resposta do Gemini: ${err.detail}` : ''}`;
   if (status === 404) return 'O modelo de IA escolhido não existe ou não está disponível (erro 404).';
   if (status >= 500) return `O serviço da IA falhou (erro ${status}).`;
   if (err?.name === 'TimeoutError' || /timeout|aborted/i.test(text)) return 'A IA demorou demais para responder.';

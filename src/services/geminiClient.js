@@ -1,7 +1,7 @@
 import { aiFetch } from './aiRouter.js';
 export class GeminiError extends Error {
-  constructor(status, message, { retryAfterSeconds = 0, daily = false } = {}) {
-    super(message); Object.assign(this, { status, retryAfterSeconds, daily });
+  constructor(status, message, { retryAfterSeconds = 0, daily = false, detail = '' } = {}) {
+    super(message); Object.assign(this, { status, retryAfterSeconds, daily, detail });
   }
 }
 export function createGemini({ apiKey, model, task, fetchImpl = aiFetch }) {
@@ -16,6 +16,7 @@ export function createGemini({ apiKey, model, task, fetchImpl = aiFetch }) {
     if (!res.ok) {
       const details = body.error?.details ?? [];
       throw new GeminiError(res.status, `Gemini ${res.status} ${body.error?.status ?? ''}`, {
+        detail: String(body.error?.message ?? '').replaceAll(apiKey || '\u0000', '***').replace(/\s+/g, ' ').slice(0, 160),
         retryAfterSeconds: parseFloat(details.find((d) => d.retryDelay)?.retryDelay) || 0,
         daily: /PerDay/i.test(JSON.stringify(details)),
       });
