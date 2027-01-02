@@ -1,3 +1,4 @@
+import { pdfPages } from './pdfText.js';
 import { split } from './structure.js';
 import { geminiJson } from './gemini.js';
 import { pool } from '../db/pool.js';
@@ -7,12 +8,9 @@ const LIMIT = 250_000;
 
 async function pagesOf({ mime, data }) {
   if (mime === 'text/plain') return [[null, data.toString()]];
-  try {
-    const { extractText, getDocumentProxy } = await import('unpdf');
-    const { text } = await extractText(await getDocumentProxy(new Uint8Array(data)), { mergePages: false });
-    // página sem texto = digitalizada: o PDF segue inteiro para a IA, sem trechos
-    return text.every((t) => t.trim().length > 20) ? text.map((t, i) => [i + 1, t]) : [];
-  } catch { return []; }
+  const text = await pdfPages(data);
+  // página sem texto = digitalizada: o PDF segue inteiro para a IA, sem trechos
+  return text.length && text.every((t) => t.trim().length > 20) ? text.map((t, i) => [i + 1, t]) : [];
 }
 
 async function ocr(data) {

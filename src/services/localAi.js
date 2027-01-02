@@ -1,3 +1,4 @@
+import { pdfPages } from './pdfText.js';
 // Ponte com o chat rodando no PC do administrador: o agente busca os pedidos aqui.
 // Sempre que o PC não puder atender, devolve null e a chamada segue pela API.
 import { randomBytes } from 'node:crypto';
@@ -72,9 +73,8 @@ export async function toPrompt(body) {
     if (p.text) out.push(p.text);
     else {
       if (p.inlineData?.mimeType !== 'application/pdf') return null;
-      const { extractText, getDocumentProxy } = await import('unpdf');
-      const { text } = await extractText(await getDocumentProxy(new Uint8Array(Buffer.from(p.inlineData.data, 'base64'))), { mergePages: false });
-      if (!text.every((t) => t.trim().length > 20)) return null; // digitalizado
+      const text = await pdfPages(Buffer.from(p.inlineData.data, 'base64'));
+      if (!text.length || !text.every((t) => t.trim().length > 20)) return null; // digitalizado
       out.push(text.join('\n'));
     }
   }
