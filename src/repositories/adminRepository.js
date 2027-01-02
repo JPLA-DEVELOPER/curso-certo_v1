@@ -114,3 +114,7 @@ export const reuseTopics = ({ ids, examId, roleId }) => withTransaction(async (d
 
 export const publishExam = (id, on) => one('UPDATE exams SET published = $2 WHERE id = $1 RETURNING id', [id, on]);
 export const publishRole = (id, on) => one('UPDATE roles SET published = $2 WHERE id = $1 RETURNING id', [id, on]);
+
+export const announceTopic = (id, on) => one('UPDATE topics SET announced = $2 WHERE id = $1 RETURNING id', [id, on]);
+export const announceRole = (id, on) => one(`WITH done AS (UPDATE topics t SET announced = $2 FROM roles r WHERE r.id = $1 AND t.exam_id = r.exam_id AND (t.role_id IS NULL OR t.role_id = r.id) RETURNING t.id)
+  SELECT COUNT(*)::int AS total FROM done`, [id, on]);

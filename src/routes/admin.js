@@ -76,6 +76,12 @@ for (const [path, save] of [['exams', repo.publishExam], ['roles', repo.publishR
     res.json({ ok: true });
   });
 }
+for (const [path, save] of [['topics', repo.announceTopic], ['roles', repo.announceRole]]) {
+  admin.post(`/${path}/:id/announce`, validate(s.byId), async (req, res) => {
+    await repo.audit(req.userId, `POST ${req.path} ${req.body.published === true}`);
+    res.json((await save(req.valid.params.id, req.body.published === true)) ?? {});
+  });
+}
 admin.post('/exams', validate(s.exam), route(({ body }) => repo.saveExam(body)));
 admin.put('/exams/:id/notice', validate(s.byId), express.raw({ type: 'application/pdf', limit: '8mb' }), async (req, res) => {
   if (!Buffer.isBuffer(req.body) || req.body.subarray(0, 5).toString() !== '%PDF-') throw new HttpError(400, 'invalid_pdf');

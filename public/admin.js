@@ -290,7 +290,7 @@ const views = {
     });
     required(f, 'examId', 'title', 'price');
     return [editing(r, r.id ? r.title : 'Novo cargo'), f, ...cancel(r),
-      list('Cargos cadastrados', data.roles.map((x) => [`${x.title} · ${examName(x.exam_id)} · ${brl(x.price_cents)}${x.published ? '' : ' · Oculto'}`, button('Editar', () => show(x)), button('Página de vendas', () => landingEditor(x.id), 'ghost', 'Abrindo…'), visibility('roles', x, `Despublicar o curso de "${x.title}"? Ele deixa de aparecer e de ser vendido. Quem já comprou continua com acesso.`), remove(`/roles/${x.id}`, `Excluir o cargo "${x.title}"? As aulas exclusivas dele também serão apagadas.`)]))];
+      list('Cargos cadastrados', data.roles.map((x) => [`${x.title} · ${examName(x.exam_id)} · ${brl(x.price_cents)}${x.published ? '' : ' · Oculto'}`, button('Editar', () => show(x)), button('Página de vendas', () => landingEditor(x.id), 'ghost', 'Abrindo…'), ...['Mostrar prévia das aulas', 'Ocultar prévia'].map((label, i) => button(label, async () => { const r = await api(`/roles/${x.id}/announce`, 'POST', { published: !i }); say(`Prévia ${i ? 'ocultada' : 'publicada'}: ${r.total ?? 0} aula(s).`); })), visibility('roles', x, `Despublicar o curso de "${x.title}"? Ele deixa de aparecer e de ser vendido. Quem já comprou continua com acesso.`), remove(`/roles/${x.id}`, `Excluir o cargo "${x.title}"? As aulas exclusivas dele também serão apagadas.`)]))];
   },
   Aulas(t = {}) {
     if (!data.exams.length) return [el('p', { className: 'card', textContent: 'Cadastre um concurso antes de criar aulas.' })];
@@ -556,6 +556,7 @@ function bulk() {
   const status = el('div');
   const check = el('input', { type: 'checkbox', checked: true });
   const approve = el('input', { type: 'checkbox' });
+  const announce = el('input', { type: 'checkbox', checked: true });
   const targets = data.exams.flatMap((e) => [[`${e.id}:`, `${examName(e.id)} · todos os cargos`], ...data.roles.filter((r) => r.exam_id === e.id).map((r) => [`${e.id}:${r.id}`, `${examName(e.id)} · ${r.title}`])]);
   const f = form([['target', 'Concurso e cargo', targets, targets[0]?.[0]], ['discipline', 'Disciplina', lookup('discipline'), ''], ['text', 'Tópicos da disciplina, como estão no edital', 'area', '']], 'Separar em aulas', async (d) => {
     if (!d.discipline || !d.text.trim()) return warn('Escolha a disciplina e cole os tópicos.');
@@ -565,9 +566,11 @@ function bulk() {
       ...plan.map((l) => { l.box = el('input', { type: 'checkbox', checked: true }); return el('label', {}, l.box, ` ${l.title}: ${l.excerpt}`); }),
       el('label', {}, check, ' Verificar se as fontes cobrem o edital (1 pedido por aula)'),
       el('label', {}, approve, ' Aprovar o plano de cada aula antes da redação'),
+      el('label', {}, announce, ' Publicar prévia na página de vendas (só os títulos, como "aula em preparação")'),
       button('Criar e gerar automaticamente', async () => {
         for (const l of plan.filter((x) => x.box.checked && !x.done)) {
           const { id } = await api('/topics', 'POST', { examId, roleId, discipline: d.discipline, title: l.title, slug: slugify(l.title, data.topics), is_free_sample: false, position: '' });
+          if (announce.checked) await api(`/topics/${id}/announce`, 'POST', { published: true });
           await api('/auto', 'POST', { topicId: id, excerpt: l.excerpt, check: check.checked, approve: approve.checked });
           l.done = true;
           data = await api('/overview');
