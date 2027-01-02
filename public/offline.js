@@ -25,7 +25,7 @@ window.fetch = async (url, opts = {}) => {
     // troca de conta: envia o pendente e apaga o conteúdo guardado
     await sync();
     const res = await net(url, opts);
-    if (res.ok) { await caches.delete(DATA); keep([]); }
+    if (res.ok) await caches.delete(DATA); // o pendente fica guardado, marcado com a conta de origem
     return res;
   }
   const cache = await caches.open(DATA);
@@ -35,6 +35,7 @@ window.fetch = async (url, opts = {}) => {
     try {
       const res = await net(url, opts);
       if (res.ok) await cache.put(path, res.clone());
+      if (res.ok && path === '/api/auth/me') { const { email } = await res.clone().json(); if (email) localStorage.setItem('cc-owner', email); }
       return res;
     } catch (e) { const saved = await cache.match(path); if (saved) return saved; throw e; }
   }
@@ -42,7 +43,7 @@ window.fetch = async (url, opts = {}) => {
     if (method === 'GET' || !WRITE.test(path)) throw e;
     // PUT guarda só a versão mais recente; respostas e cartões são todos enviados
     const rest = method === 'PUT' ? queue().filter((q) => !(q.path === path && q.method === method)) : queue();
-    keep([...rest, { path, method, body: opts.body, at: Date.now() }]);
+    keep([...rest, { path, method, body: opts.body, at: Date.now(), owner: localStorage.getItem('cc-owner') }]);
     const edit = async (key, change) => { const old = await cache.match(key); if (old) await cache.put(key, json({ ...(await old.json()), ...change })); };
     if (method === 'PUT' && path.endsWith('/summary')) {
       const old = await cache.match(path);
@@ -58,10 +59,14 @@ window.fetch = async (url, opts = {}) => {
 let syncing;
 function sync() {
   syncing ??= (async () => {
-    for (const item of queue()) {
+    let email = null;
+    if (queue().length) { try { email = (await (await net('/api/auth/me')).json()).email; } catch { /* sem conexão */ } }
+    // só envia o que pertence à conta que está logada
+    for (const item of email ? queue().filter((q) => !q.owner || q.owner === email) : []) {
       try {
         const res = await net(item.path, { method: item.method, body: item.body, headers: item.body && { 'Content-Type': 'application/json' } });
-        if (!res.ok && res.status !== 404) break; // continua guardado para tentar depois
+        if (res.status === 401 || res.status === 429 || res.status >= 500) break; // tenta depois
+        if (!res.ok && res.status !== 404) continue; // recusado: fica na lista sem travar os outros
       } catch { break; }
       keep(queue().filter((q) => JSON.stringify(q) !== JSON.stringify(item)));
     }

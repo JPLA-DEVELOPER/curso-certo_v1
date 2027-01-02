@@ -96,7 +96,7 @@ export const setLevel = async (ids, level) => ({ updated: (await pool.query('UPD
 const columnsOf = async (db, table, skip) => (await db.query('SELECT column_name AS c FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1 AND is_generated = $2 ORDER BY ordinal_position', [table, 'NEVER']))
   .rows.map((r) => r.c).filter((c) => !skip.includes(c)).map((c) => `"${c}"`).join(', ');
 export const reuseTopics = ({ ids, examId, roleId }) => withTransaction(async (db) => {
-  const topic = await columnsOf(db, 'topics', ['id', 'exam_id', 'role_id', 'published', 'published_at', 'is_free_sample', 'position']);
+  const topic = await columnsOf(db, 'topics', ['id', 'exam_id', 'role_id', 'published', 'published_at', 'is_free_sample', 'position', 'announced']);
   const question = await columnsOf(db, 'questions', ['id', 'topic_id']);
   let copied = 0;
   for (const source of ids) {

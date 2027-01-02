@@ -1,5 +1,5 @@
 // Só a casca do app é guardada. O conteúdo do aluno para uso sem internet é tratado em offline.js
-const CACHE = 'cc-v56';
+const CACHE = 'cc-v57';
 const SHELL = ['/', '/app.js', '/deck.js', '/icons.js', '/md.js', '/blocks.js', '/lesson.js', '/lesson.css', '/ui.js', '/page.js', '/exam.js', '/summary.js', '/editor.js', '/doc.js', '/templates.js', '/editor.css', '/exam.css', '/manifest.webmanifest', '/styles.css', '/theme.css', '/reading.js', '/icons-ui.js', '/wa.js', '/offline.js', '/logo.png', '/icon-192.png'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== 'cc-data').map((k) => caches.delete(k))))));
