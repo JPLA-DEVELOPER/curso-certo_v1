@@ -1,7 +1,7 @@
 // Página do concurso: cabeçalho, navegação por seções, cargos e edital verticalizado com marcação de estudo
 import { h } from '/md.js';
 import { toast, date } from '/ui.js';
-import { roleData, period } from '/page.js';
+import { roleData, period, timeline } from '/page.js';
 
 const money = (c) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const STEPS = ['Estudei', 'Revisei', 'Fiz questões'];
@@ -78,8 +78,35 @@ function mainInfo(c, all) {
   const cols = [['title', 'Cargo'], ['vacancies', 'Vagas'], ['reserve', 'Cadastro reserva'], ['salary', 'Salário'], ['education', 'Escolaridade'], ['workload', 'Carga horária']]
     .filter(([k]) => all.some((r) => String(r[k] ?? '').trim()));
   const facts = [['Inscrições', c?.registration?.period], ['Site de inscrição', c?.registration?.site], ['Data da prova', c?.exam?.date], ['Etapas', c?.stages?.join(', ')], ['Taxa de inscrição', [...new Set((c?.roles ?? []).map((r) => r.fee).filter(Boolean))].join(' · ')]].filter(([, v]) => v);
+  const schedule = timeline(c?.dates);
   return `${all.length ? `<section class="xsec" id="s-vagas" data-nav="Cargos e vagas"><h2>Cargos e vagas</h2>${c?.intro ? `<p class="xintro">${h(c.intro)}</p>` : ''}<div class="table card"><table><tr>${cols.map(([, l]) => `<th>${l}</th>`).join('')}</tr>${all.map((r) => `<tr>${cols.map(([k]) => `<td>${h(r[k] || '—')}</td>`).join('')}</tr>`).join('')}</table></div></section>` : ''}
-    ${facts.length ? `<section class="xsec" id="s-datas" data-nav="Inscrição e prova"><h2>Inscrição e prova</h2><dl class="xfacts">${facts.map(([l, v]) => `<div><dt>${l}</dt><dd>${h(v)}</dd></div>`).join('')}</dl></section>` : ''}`;
+    ${facts.length ? `<section class="xsec" id="s-datas" data-nav="Inscrição e prova"><h2>Inscrição e prova</h2><dl class="xfacts">${facts.map(([l, v]) => `<div><dt>${l}</dt><dd>${h(v)}</dd></div>`).join('')}</dl></section>` : ''}
+    ${schedule ? `<section class="xsec" id="s-cronograma" data-nav="Cronograma"><h2>Cronograma</h2>${schedule}</section>` : ''}`;
+}
+
+// o cronograma entra item a item ao aparecer na tela; os números do topo contam até o valor
+function animate(main) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const line = main.querySelector('.xtime');
+  if (line && 'IntersectionObserver' in window) {
+    line.classList.add('wait-view');
+    new IntersectionObserver(([entry], observer) => {
+      if (!entry.isIntersecting) return;
+      line.classList.replace('wait-view', 'enter');
+      observer.disconnect();
+    }, { threshold: 0.1 }).observe(line);
+  }
+  for (const value of main.querySelectorAll('.xstats b')) {
+    const end = Number(value.textContent);
+    if (!Number.isInteger(end) || end < 2) continue;
+    const start = performance.now();
+    const step = (now) => {
+      const part = Math.min(1, Math.max(0, (now - start) / 900));
+      value.textContent = Math.round(end * (1 - (1 - part) ** 3));
+      if (part < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
 }
 
 export function mountExam(main, { edital, roles, content, api, signedIn }) {
@@ -111,6 +138,7 @@ export function mountExam(main, { edital, roles, content, api, signedIn }) {
     : '<p class="card">Os cursos deste concurso serão publicados em breve.</p>'}
     <p class="muted">Material de apoio. Confira sempre o edital oficial e suas retificações.</p></div>`;
 
+  animate(main);
   const nav = main.querySelector('.xnav');
   nav.innerHTML = [...main.querySelectorAll('.xsec')].map((s) => `<button type="button" data-to="${s.id}">${h(s.dataset.nav)}</button>`).join('');
   const show = async (id) => {

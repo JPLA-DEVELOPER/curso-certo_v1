@@ -869,9 +869,6 @@ async function pageEditor(id, auto = false) {
     ['reg_exemption', 'Isenção da taxa', 'area', c.registration?.exemption],
     ['exam_date', 'Data da prova', 'text', c.exam?.date, { ph: '22/03/2027' }], ['exam_time', 'Horário', 'text', c.exam?.time, { ph: '8h às 12h' }],
     ['exam_duration', 'Duração', 'text', c.exam?.duration, { ph: '4 horas' }], ['exam_place', 'Local', 'text', c.exam?.place],
-    { section: 'Regras' },
-    ...[['alerts', 'Pontos de atenção', 'O que mais elimina ou prejudica o candidato.'], ['rules', 'O que levar e o que não pode', ''], ['approval', 'Critérios de aprovação', ''], ['tiebreak', 'Critérios de desempate', 'Na ordem do edital.']]
-      .map(([k, label, help]) => [k, label, 'area', (c[k] ?? []).join('\n'), { help: `${help} Um item por linha.`.trim() }]),
     ['validity', 'Validade do concurso', 'text', c.validity, { ph: '2 anos, prorrogáveis por igual período' }]];
   for (const r of roles) {
     const x = c.roles.find((y) => String(y.role_id) === String(r.id)) ?? {};
@@ -886,7 +883,7 @@ async function pageEditor(id, auto = false) {
   const table = (t) => lines(t).map((l) => { const [discipline, questions = '', weight = '', points = ''] = l.split('|').map((v) => v.trim()); return { discipline, questions, weight, points }; });
   const read = (d) => ({ all_roles: lines(d.all_roles).map((l) => { const [title, vacancies = '', reserve = '', salary = '', education = '', workload = ''] = l.split('|').map((v) => v.trim()); return { title, vacancies, reserve, salary, education, workload }; }), registration: { period: d.reg_period, site: d.reg_site, how: d.reg_how, exemption: d.reg_exemption },
     exam: { date: d.exam_date, time: d.exam_time, place: d.exam_place, duration: d.exam_duration },
-    alerts: lines(d.alerts), rules: lines(d.rules), approval: lines(d.approval), tiebreak: lines(d.tiebreak), validity: d.validity, intro: d.intro, info: pairs(d.info), dates: pairs(d.dates), stages: d.stages.split('\n').filter((l) => l.trim()),
+    alerts: c.alerts ?? [], rules: c.rules ?? [], approval: c.approval ?? [], tiebreak: c.tiebreak ?? [], validity: d.validity, intro: d.intro, info: pairs(d.info), dates: pairs(d.dates), stages: d.stages.split('\n').filter((l) => l.trim()),
     roles: roles.map((r) => ({ role_id: Number(r.id), vacancies: d[`vacancies_${r.id}`], salary: d[`salary_${r.id}`], workload: d[`workload_${r.id}`], requirements: d[`requirements_${r.id}`],
       reserve: d[`reserve_${r.id}`], fee: d[`fee_${r.id}`], regime: d[`regime_${r.id}`], duties: lines(d[`duties_${r.id}`]), tests: table(d[`tests_${r.id}`]), syllabus: syllabus(d[`syllabus_${r.id}`]) })) });
   const f = form(fields, 'Salvar página', async (d) => { await api(`/exams/${id}/page`, 'PUT', { content: read(d), published: d.published }); await pageEditor(id); say('Página salva.'); });

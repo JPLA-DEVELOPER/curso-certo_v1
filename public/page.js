@@ -23,7 +23,7 @@ export function period(value) {
   const dates = found.map((m) => new Date(Date.UTC(Number((m[3] ?? year).padStart(4, '20')), m[2] - 1, m[1])));
   return { start: dates[0], end: dates.at(-1) };
 }
-function timeline(dates) {
+export function timeline(dates) {
   const list = (dates ?? []).filter((d) => filled(d.label) || filled(d.value));
   if (!list.length) return '';
   let next = false;
@@ -46,16 +46,13 @@ export function overview(c) {
   const e = c.exam ?? {};
   const registration = facts([['Período', r.period], ['Isenção da taxa', r.exemption]])
     + (filled(r.site) ? `<p><b>Onde se inscrever:</b> ${link(r.site)}</p>` : '') + (filled(r.how) ? `<p>${h(r.how)}</p>` : '');
-  const examDay = facts([['Data', e.date], ['Horário', e.time], ['Duração', e.duration], ['Local', e.place]])
-    + (some(c.rules).length ? `<div class="card"><h3>O que levar e o que não pode</h3>${bullets(c.rules)}</div>` : '');
-  const rules = card('Etapas', bullets(c.stages, 'ol')) + card('Aprovação', bullets(c.approval)) + card('Desempate', bullets(c.tiebreak, 'ol')) + card('Validade do concurso', filled(c.validity) ? `<p>${h(c.validity)}</p>` : '');
-  return block('geral', 'Visão geral', (filled(c.intro) ? `<p class="xintro">${h(c.intro)}</p>` : '')
-      + facts((c.info ?? []).map((x) => [x.label, x.value]))
-      + (some(c.alerts).length ? `<aside class="box atencao"><b>Pontos de atenção</b>${bullets(c.alerts)}</aside>` : ''))
+  const examDay = facts([['Data', e.date], ['Horário', e.time], ['Duração', e.duration], ['Local', e.place]]);
+  const rules = card('Etapas', bullets(c.stages, 'ol')) + card('Validade do concurso', filled(c.validity) ? `<p>${h(c.validity)}</p>` : '');
+  return block('geral', 'Visão geral', (filled(c.intro) ? `<p class="xintro">${h(c.intro)}</p>` : '') + facts((c.info ?? []).map((x) => [x.label, x.value])))
     + block('datas', 'Cronograma', timeline(c.dates))
     + block('inscricao', 'Inscrição', registration)
     + block('prova', 'Dia da prova', examDay)
-    + block('regras', 'Etapas e critérios', rules ? `<div class="grid">${rules}</div>` : '');
+    + block('regras', 'Etapas e validade', rules ? `<div class="grid">${rules}</div>` : '');
 }
 
 const number = (v) => { const n = Number(String(v).trim().replace(',', '.')); return String(v).trim() && Number.isFinite(n) ? n : null; };
