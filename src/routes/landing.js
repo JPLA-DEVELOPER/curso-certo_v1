@@ -15,7 +15,7 @@ export async function landing(req, res) {
   const token = readToken(req);
   const userId = req.query.previa && token ? await accounts.userOf(token) : null;
   const preview = Boolean(userId && (await isAdmin(userId)));
-  if (!role?.content || (!preview && !(role.published && role.exam_published))) return res.redirect('/#/concursos');
+  if (!role?.content || (!preview && !(role.published && role.exam_published && role.role_published))) return res.redirect('/#/concursos');
   const c = role.content;
   const lessons = await repo.lessons(role.id);
   const image = role.has_image ? `/api/exams/${h(role.slug)}/image` : '/icon-512.png';

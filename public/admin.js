@@ -143,6 +143,14 @@ const bars = (title, items) => {
 };
 const LEVELS = [['', 'Não definido'], ['fundamental_incompleto', 'Ensino fundamental incompleto'], ['fundamental', 'Ensino fundamental completo'], ['medio', 'Ensino médio'], ['superior', 'Ensino superior']];
 const select = (options) => el('select', {}, ...options.map(([value, textContent]) => el('option', { value, textContent })));
+// publicar ou ocultar um concurso ou o curso de um cargo
+const visibility = (path, item, warning) => {
+  const change = async () => {
+    await api(`/${path}/${item.id}/publish`, 'POST', { published: !item.published });
+    data = await api('/overview'); show(); say(item.published ? 'Despublicado.' : 'Publicado.');
+  };
+  return item.published ? confirmed('Despublicar', warning, change, 'Salvando…') : button('Publicar', change);
+};
 const views = {
   'Aproveitar aulas'() {
     const level = select([['', 'Aulas sem nível definido'], ...LEVELS.slice(1)]);
@@ -266,7 +274,7 @@ const views = {
     return [editing(e, e.id ? e.title : 'Novo concurso'), f, ...cancel(e),
       list('Concursos cadastrados', data.exams.map((x) => [el('span', { className: 'grow' }, `${x.title} `, x.published ? badge('No site', 'ok') : badge('Rascunho')),
         button('Editar', () => show(x)), button('Página do concurso', () => pageEditor(x.id), 'ghost', 'Abrindo…'), ...(x.published ? [el('a', { href: `/#/concurso/${x.slug}`, target: '_blank', textContent: 'Ver no site' })] : []),
-        remove(`/exams/${x.id}`, `Excluir "${x.title}"? Os cargos e as aulas deste concurso também serão apagados.`)]))];
+        visibility('exams', x, `Despublicar "${x.title}"? Ele sai do site e quem já comprou também deixa de ver o curso até você publicar de novo.`), remove(`/exams/${x.id}`, `Excluir "${x.title}"? Os cargos e as aulas deste concurso também serão apagados.`)]))];
   },
   'Cargos e preços'(r = {}) {
     const f = form([['examId', 'Concurso', examOptions(), r.exam_id ?? data.exams[0]?.id], ['title', 'Cargo', lookup('role', r.title), r.title, { help: 'Para incluir um cargo que não está na lista, use a aba "Opções das listas".' }], ['slug', '', 'hidden', r.slug],
@@ -281,7 +289,7 @@ const views = {
     });
     required(f, 'examId', 'title', 'price');
     return [editing(r, r.id ? r.title : 'Novo cargo'), f, ...cancel(r),
-      list('Cargos cadastrados', data.roles.map((x) => [`${x.title} · ${examName(x.exam_id)} · ${brl(x.price_cents)}`, button('Editar', () => show(x)), button('Página de vendas', () => landingEditor(x.id), 'ghost', 'Abrindo…'), remove(`/roles/${x.id}`, `Excluir o cargo "${x.title}"? As aulas exclusivas dele também serão apagadas.`)]))];
+      list('Cargos cadastrados', data.roles.map((x) => [`${x.title} · ${examName(x.exam_id)} · ${brl(x.price_cents)}${x.published ? '' : ' · Oculto'}`, button('Editar', () => show(x)), button('Página de vendas', () => landingEditor(x.id), 'ghost', 'Abrindo…'), visibility('roles', x, `Despublicar o curso de "${x.title}"? Ele deixa de aparecer e de ser vendido. Quem já comprou continua com acesso.`), remove(`/roles/${x.id}`, `Excluir o cargo "${x.title}"? As aulas exclusivas dele também serão apagadas.`)]))];
   },
   Aulas(t = {}) {
     if (!data.exams.length) return [el('p', { className: 'card', textContent: 'Cadastre um concurso antes de criar aulas.' })];

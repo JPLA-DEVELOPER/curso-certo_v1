@@ -69,6 +69,13 @@ admin.use(auth(), (req, _res, next) => { if (!req.isAdmin) throw new HttpError(4
 admin.use('/refunds', adminRefunds);
 admin.get('/overview', route(async () => ({ ...(await repo.overview()), reviews: Object.fromEntries((await pool.query('SELECT topic_id, jsonb_array_length(issues) AS n FROM topic_reviews WHERE issues IS NOT NULL')).rows.map((r) => [r.topic_id, r.n])), ai: { model: await settings.savedModel(), models: s.MODELS, fallback: env.GEMINI_MODEL } })));
 admin.put('/ai-model', validate(s.aiModel), route(({ body }) => settings.saveModel(body.model)));
+for (const [path, save] of [['exams', repo.publishExam], ['roles', repo.publishRole]]) {
+  admin.post(`/${path}/:id/publish`, validate(s.byId), async (req, res) => {
+    await repo.audit(req.userId, `POST ${req.path} ${req.body.published === true}`);
+    if (!(await save(req.valid.params.id, req.body.published === true))) return res.status(404).json({ error: 'not_found' });
+    res.json({ ok: true });
+  });
+}
 admin.post('/exams', validate(s.exam), route(({ body }) => repo.saveExam(body)));
 admin.put('/exams/:id/notice', validate(s.byId), express.raw({ type: 'application/pdf', limit: '8mb' }), async (req, res) => {
   if (!Buffer.isBuffer(req.body) || req.body.subarray(0, 5).toString() !== '%PDF-') throw new HttpError(400, 'invalid_pdf');

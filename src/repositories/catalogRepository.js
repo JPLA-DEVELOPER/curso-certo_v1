@@ -11,8 +11,8 @@ export async function examBySlug(slug) {
     'SELECT id, slug, title, city, state, board, exam_date, notice_number, notice_url,\n     EXISTS (SELECT 1 FROM exam_notices n WHERE n.exam_id = exams.id) AS has_notice, EXISTS (SELECT 1 FROM exam_images i WHERE i.exam_id = exams.id) AS has_image FROM exams WHERE slug = $1 AND published', [slug]);
   if (!exam) return null;
   const [roles, topics] = await Promise.all([
-    pool.query('SELECT id, slug, title, price_cents FROM roles WHERE exam_id = $1 ORDER BY title', [exam.id]),
-    pool.query('SELECT id, role_id, discipline, title, published_at, is_free_sample FROM topics WHERE exam_id = $1 AND published ORDER BY discipline, position, id', [exam.id]),
+    pool.query('SELECT id, slug, title, price_cents FROM roles WHERE exam_id = $1 AND published ORDER BY title', [exam.id]),
+    pool.query('SELECT id, role_id, discipline, title, published_at, is_free_sample FROM topics WHERE exam_id = $1 AND published AND (role_id IS NULL OR role_id IN (SELECT id FROM roles WHERE published)) ORDER BY discipline, position, id', [exam.id]),
   ]);
   return { exam, roles: roles.rows, topics: topics.rows };
 }

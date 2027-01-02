@@ -3,7 +3,7 @@ const one = async (db, sql, params) => (await db.query(sql, params)).rows[0] ?? 
 
 export const sellableRole = (roleId, db = pool) => one(db,
   `SELECT r.id, r.title, r.price_cents, e.title AS exam FROM roles r JOIN exams e ON e.id = r.exam_id
-   WHERE r.id = $1 AND e.published AND (r.valid_until IS NULL OR r.valid_until > now())`, [roleId]);
+   WHERE r.id = $1 AND e.published AND r.published AND (r.valid_until IS NULL OR r.valid_until > now())`, [roleId]);
 export const upsertUser = (email, db) => one(db,
   'INSERT INTO users (email) VALUES ($1) ON CONFLICT ((lower(email))) DO UPDATE SET email = users.email RETURNING id', [email]);
 export const owns = (userId, roleId, db) => one(db,
