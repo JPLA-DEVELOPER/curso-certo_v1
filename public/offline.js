@@ -2,17 +2,21 @@
 const net = window.fetch.bind(window);
 const DATA = 'cc-data';
 const READ = /^\/api\/(auth\/me|site|topics\/\d+|my\/(courses(\/\d+(\/(cards|errors|reviews))?)?|reviews|cards|syllabus\/\d+|topics\/\d+\/summary)|error-book)(\?|$)/;
-const WRITE = /^\/api\/(my\/(topics\/\d+\/summary|reviews|syllabus\/\d+|topics\/\d+\/status)|error-book\/\d+)$/;
+const WRITE = /^\/api\/(my\/(?!refunds)(?!.*\/generate$)|progress\/answer$|error-book\/\d+$)/;
+const LABEL = [[/summary/, 'Resumo de aula'], [/status/, 'Situação de aula'], [/answer/, 'Resposta de questão'], [/cards/, 'Flashcard revisado'], [/reviews/, 'Revisões'], [/syllabus/, 'Conteúdo do edital'], [/error-book/, 'Caderno de erros']];
 const json = (d) => new Response(JSON.stringify(d), { headers: { 'Content-Type': 'application/json' } });
 const queue = () => { try { return JSON.parse(localStorage.getItem('cc-queue')) ?? []; } catch { return []; } };
 const keep = (q) => localStorage.setItem('cc-queue', JSON.stringify(q));
-const notice = (text) => {
-  let n = document.querySelector('.net');
-  if (!n) n = document.body.appendChild(Object.assign(document.createElement('div'), { className: 'net' }));
-  n.setAttribute('role', 'status');
-  n.textContent = text; n.hidden = !text;
+const status = () => {
+  let box = document.querySelector('.net');
+  if (!box) box = document.body.appendChild(Object.assign(document.createElement('details'), { className: 'net' }));
+  const pending = queue();
+  box.hidden = navigator.onLine && !pending.length;
+  const title = Object.assign(document.createElement('summary'), { textContent: `${navigator.onLine ? 'Sincronizando' : 'Sem internet'} · ${pending.length} alteração(ões) a enviar` });
+  const list = document.createElement('ul');
+  list.append(...pending.map((q) => Object.assign(document.createElement('li'), { textContent: `${LABEL.find(([re]) => re.test(q.path))?.[1] ?? 'Alteração'} · ${new Date(q.at ?? Date.now()).toLocaleString('pt-BR')}` })));
+  box.replaceChildren(title, list);
 };
-const status = () => notice(!navigator.onLine ? 'Sem internet: suas alterações serão enviadas depois.' : queue().length ? 'Há alterações aguardando envio.' : '');
 
 window.fetch = async (url, opts = {}) => {
   const path = String(url); const method = opts.method ?? 'GET';
@@ -35,14 +39,19 @@ window.fetch = async (url, opts = {}) => {
     } catch (e) { const saved = await cache.match(path); if (saved) return saved; throw e; }
   }
   try { return await net(url, opts); } catch (e) {
-    if (!WRITE.test(path)) throw e;
-    keep([...queue().filter((q) => !(q.path === path && q.method === method)), { path, method, body: opts.body }]);
+    if (method === 'GET' || !WRITE.test(path)) throw e;
+    // PUT guarda só a versão mais recente; respostas e cartões são todos enviados
+    const rest = method === 'PUT' ? queue().filter((q) => !(q.path === path && q.method === method)) : queue();
+    keep([...rest, { path, method, body: opts.body, at: Date.now() }]);
+    const edit = async (key, change) => { const old = await cache.match(key); if (old) await cache.put(key, json({ ...(await old.json()), ...change })); };
     if (method === 'PUT' && path.endsWith('/summary')) {
       const old = await cache.match(path);
       await cache.put(path, json({ ...(old ? await old.json() : {}), ...JSON.parse(opts.body) }));
     }
+    const topic = path.match(/topics\/(\d+)\/status$/);
+    if (topic) await edit(`/api/topics/${topic[1]}`, JSON.parse(opts.body));
     status();
-    return json({ ok: true });
+    return json({ ok: true, queued: true });
   }
 };
 
@@ -80,4 +89,6 @@ async function download() {
 }
 addEventListener('online', () => sync().then(download));
 addEventListener('offline', status);
+addEventListener('visibilitychange', () => { if (!document.hidden && queue().length) sync(); });
+setInterval(() => { if (queue().length) sync(); }, 30000); // o app nem sempre avisa que a conexão voltou
 sync().then(() => setTimeout(download, 4000));

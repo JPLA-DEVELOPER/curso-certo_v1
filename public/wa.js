@@ -8,9 +8,9 @@ fetch('/api/site').then((r) => r.json()).then(({ whatsapp }) => {
   });
   a.setAttribute('aria-label', 'Falar com a gente pelo WhatsApp');
   // usa o ícone oficial se existir public/whatsapp.svg; senão, mantém o balão
-  const img = new Image();
-  img.alt = '';
-  img.onload = () => a.replaceChildren(img);
-  img.src = '/whatsapp.svg';
+  fetch('/whatsapp.svg').then((r) => (r.ok ? r.text() : '')).then((text) => {
+    if (!/<(path|circle|polygon)/.test(text)) return; // arquivo sem desenho: fica o balão
+    a.replaceChildren(Object.assign(new Image(), { src: '/whatsapp.svg', alt: '' }));
+  }).catch(() => {});
   document.body.append(a);
 }).catch(() => {});

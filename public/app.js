@@ -45,6 +45,7 @@ function questionCard(q, roleId, inBook = false) {
     try {
       const r = await api('/progress/answer', 'POST', { questionId: Number(q.id), roleId: Number(roleId), answer: button.dataset.k, confidence: el.querySelector('select').value, clientId });
       clientId = crypto.randomUUID();
+      if (r.queued) { out.innerHTML = '<p class="box">Resposta guardada. Ela será corrigida e contada no seu progresso quando a internet voltar.</p>'; return; }
       all.forEach((b) => { b.classList.toggle('right', b.dataset.k === r.answer); b.classList.toggle('wrong', b === button && !r.correct); });
       out.innerHTML = `<div class="box ${r.correct ? '' : 'atencao'}"><p><b>${r.correct ? '✓ Você acertou!' : '✗ Você errou.'}</b> Resposta correta: ${h(r.answer)}.</p><p>${h(r.comment)}</p></div><p class="muted">Progresso no curso: ${r.role_completion_percent}%${r.in_error_book && !r.correct ? ' · Questão guardada no caderno de erros' : ''}</p>`;
       if (inBook && r.correct) {
@@ -73,7 +74,13 @@ const materials = (files = []) => [['Vídeos', 'video'], ['Áudios', 'audio'], [
 }).join('');
 const money = (c) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 let lastExam = '#/concursos';
-const examCard = (e) => `<a class="card exam" href="#/concurso/${h(e.slug)}">${e.has_image ? `<img src="/api/exams/${h(e.slug)}/image" alt="">` : ''}<b>${h(e.title)}</b><span>${h(e.city)}/${h(e.state)}</span></a>`;
+const examFacts = (e) => {
+  const pay = e.max_salary && `Salário de até ${e.max_salary.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })}`;
+  const first = [e.vacancies && `${e.vacancies} ${e.vacancies === 1 ? 'vaga' : 'vagas'}`, pay].filter(Boolean).join(', ');
+  const day = e.exam_date && String(e.exam_date).slice(0, 10).split('-').reverse().join('/');
+  return `${first ? `<strong class="facts">${first}</strong>` : ''}${day ? `<small>Prova em ${day}</small>` : ''}`;
+};
+const examCard = (e) => `<a class="card exam" href="#/concurso/${h(e.slug)}">${e.has_image ? `<img src="/api/exams/${h(e.slug)}/image" alt="">` : ''}<b>${h(e.title)}</b><span>${h(e.city)}/${h(e.state)}</span>${examFacts(e)}</a>`;
 const back = () => `<a class="back" href="${h(lastExam)}">‹ Voltar</a>`;
 async function copy(text) {
   try { await navigator.clipboard.writeText(text); toast('Código Pix copiado. Cole no app do seu banco.', 'ok'); }
@@ -522,9 +529,9 @@ function studyTabs(view, t, roleId) {
   if (cards.length) deck(panel('cards'), cards, (c, knew) => { if (t.status) api('/my/cards', 'POST', { topicId: t.id, front: c.front, knew }).catch(() => {}); });
   panel('questoes').append(...t.questions.map((q) => questionCard(q, roleId)));
   const bar = Object.assign(document.createElement('div'), { className: 'tabs study-tabs' });
-  for (const [name, label, count] of [['aula', '📘 Aula', 1], ['cards', `🗂️ Flashcards (${cards.length})`, cards.length], ['questoes', `✏️ Questões (${t.questions.length})`, t.questions.length]]) {
+  for (const [name, label, count, icon] of [['aula', 'Aula', 1, 'book-open'], ['cards', `Flashcards (${cards.length})`, cards.length, 'copy'], ['questoes', `Questões (${t.questions.length})`, t.questions.length, 'notebook-pen']]) {
     if (!count) continue;
-    const tab = Object.assign(document.createElement('button'), { type: 'button', className: 'ghost', textContent: label });
+    const tab = Object.assign(document.createElement('button'), { type: 'button', className: 'ghost', innerHTML: `${ic(icon)}<span>${label}</span>` });
     tab.setAttribute('aria-pressed', name === 'aula');
     tab.onclick = () => {
       view.querySelectorAll('[data-panel]').forEach((p) => { p.hidden = p.dataset.panel !== name; });

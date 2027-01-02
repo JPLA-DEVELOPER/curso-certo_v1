@@ -116,3 +116,30 @@ header .task-panel{position:absolute;right:0;top:calc(100% + 8px)}
 body .lesson p,body .lesson li{text-align:justify;hyphens:auto;max-width:none}
 body .lesson .map li,body .lesson .flow li{text-align:left}
 .net{position:fixed;left:50%;top:8px;transform:translateX(-50%);z-index:40;background:#0d1b2a;color:#fff;padding:6px 14px;border-radius:99px;font-size:.85rem;white-space:nowrap;pointer-events:none}.net[hidden]{display:none}
+
+/* nome junto da logo */
+header .brand{font-size:1rem;gap:8px;line-height:1.1}.brand .name{display:flex;flex-direction:column}.brand small{font-size:.7rem;font-weight:600;color:var(--action)}
+/* cartão do concurso */
+.exam .facts{color:var(--ink);margin-top:6px}.exam small{color:var(--muted)}
+/* abas da aula e controles de leitura numa linha */
+.study-row{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:10px 0}
+.study-row .tabs{margin:0;padding:3px;flex-wrap:nowrap;overflow-x:auto;min-width:0}
+main .study-tabs button{display:flex;align-items:center;gap:6px;width:auto;min-height:36px;padding:6px 12px;font-size:.9rem;border:0;background:none;color:var(--muted)}
+main .study-tabs button[aria-pressed="true"]{background:#fff;color:var(--ink);box-shadow:0 1px 4px #0d1b2a1f}
+.study-tabs button>.ic{margin:0}
+.reading{flex:none;margin:0;gap:3px;margin-left:auto}
+main .reading button{min-width:32px;width:auto;min-height:32px;padding:2px 7px;font-size:.78rem;border-radius:8px}
+/* sépia: o fundo da página era fixo e não mudava */
+body.sepia{background:#efe4c9}body.sepia .lesson,body.sepia .lesson .step,body.sepia #lessonView .card,body.sepia .lesson-top{background:#f8efd8}
+/* linha do tempo sempre numa linha */
+.timeline{flex-wrap:nowrap;gap:2px}
+main .timeline button{flex:1 1 0;width:auto;min-width:0;min-height:0;padding:0;background:none;box-shadow:none;color:var(--ink);font-size:.72rem}
+.timeline span{width:30px;height:30px;line-height:26px}
+/* aproveitamento e fila de envio */
+.pick-row{display:flex;gap:8px;align-items:flex-start;padding:6px 0}.pick-row input{width:auto;margin-top:5px}
+.net{white-space:normal;pointer-events:auto;width:max-content;max-width:92vw}.net summary{cursor:pointer}.net ul{margin:6px 0;padding-left:18px;max-height:40vh;overflow:auto}
+@media(max-width:600px){
+ main .study-tabs button{flex-direction:column;gap:0;padding:4px 6px;font-size:.68rem;min-height:42px}
+ main .reading button{min-width:28px;padding:2px 5px;font-size:.72rem}
+ header nav>a.keep{font-size:0;padding:7px}header nav>a.keep .ic{margin:0;width:20px;height:20px}
+}

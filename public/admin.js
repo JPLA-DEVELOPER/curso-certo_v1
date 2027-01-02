@@ -141,7 +141,38 @@ const bars = (title, items) => {
   return el('section', { className: 'card' }, el('h2', { textContent: title }), ...(items.length ? items.map((x) => el('div', { className: 'bar' },
     el('span', { textContent: x.label }), el('progress', { max, value: x.value }), el('b', { textContent: brl(x.value) }))) : [hint('Ainda não há vendas.')]));
 };
+const LEVELS = [['', 'Não definido'], ['fundamental_incompleto', 'Ensino fundamental incompleto'], ['fundamental', 'Ensino fundamental completo'], ['medio', 'Ensino médio'], ['superior', 'Ensino superior']];
+const select = (options) => el('select', {}, ...options.map(([value, textContent]) => el('option', { value, textContent })));
 const views = {
+  'Aproveitar aulas'() {
+    const level = select([['', 'Aulas sem nível definido'], ...LEVELS.slice(1)]);
+    const target = select(data.exams.flatMap((x) => [[`${x.id}|`, `${x.title} · todos os cargos`], ...data.roles.filter((r) => r.exam_id === x.id).map((r) => [`${x.id}|${r.id}`, `${x.title} · ${r.title}`])]));
+    const search = el('input', { type: 'search', placeholder: 'Filtrar por disciplina ou título' });
+    const rows = el('div', { className: 'card' });
+    const picked = new Set();
+    const draw = () => {
+      picked.clear();
+      const text = search.value.trim().toLowerCase();
+      const found = data.topics.filter((t) => (t.level ?? '') === level.value && `${t.discipline} ${t.title}`.toLowerCase().includes(text));
+      rows.replaceChildren(...(found.length ? found.map((t) => {
+        const box = el('input', { type: 'checkbox', onchange: () => (box.checked ? picked.add(t.id) : picked.delete(t.id)) });
+        return el('label', { className: 'pick-row' }, box, ` ${t.discipline}: ${t.title} (${examName(t.exam_id)})`);
+      }) : [el('p', { textContent: 'Nenhuma aula neste nível.' })]));
+    };
+    level.onchange = draw; search.oninput = draw; draw();
+    const send = async (path, body, message) => {
+      if (!picked.size) return warn('Marque ao menos uma aula.');
+      const result = await api(path, 'POST', { ids: [...picked].map(Number), ...body });
+      data = await api('/overview'); draw(); say(message(result));
+    };
+    const mark = select(LEVELS);
+    return [el('p', { className: 'card', textContent: 'Escolha o nível, marque as aulas e copie para o concurso de destino. As cópias entram como rascunho: confira com o edital e publique.' }),
+      el('label', {}, 'Nível das aulas', level), search, rows,
+      el('div', { className: 'card' }, el('label', {}, 'Concurso e cargo de destino', target),
+        button('Copiar aulas marcadas', () => { const [examId, roleId] = target.value.split('|'); return send('/topics/reuse', { examId: Number(examId), roleId: roleId ? Number(roleId) : null }, (r) => `${r.copied} aula(s) copiada(s). ${r.skipped} já existiam no destino.`); }, '')),
+      el('div', { className: 'card' }, el('label', {}, 'Definir o nível das aulas marcadas', mark),
+        button('Salvar nível', () => send('/topics/level', { level: mark.value }, (r) => `Nível salvo em ${r.updated} aula(s).`)))];
+  },
   'Visão geral'() {
     const box = el('div', {}, el('p', { className: 'wait', textContent: 'Carregando os números…' }));
     api('/dashboard').then(({ totals: t, sales, top }) => box.replaceChildren(el('div', { className: 'grid facts' },
@@ -260,6 +291,7 @@ const views = {
       ['examId', 'Concurso', examOptions(), examId], ['roleId', 'Cargo', [['', 'Todos os cargos do concurso']], '', { help: 'Escolha "Todos os cargos" para matérias comuns, como Português. Escolha um cargo para conteúdo exclusivo dele.' }],
       ['discipline', 'Disciplina', lookup('discipline', t.discipline), t.discipline, { help: 'Para incluir uma disciplina nova, use a aba "Opções das listas".' }],
       { section: '2. Sobre a aula' },
+      ['level', 'Nível de escolaridade', LEVELS, t.level ?? '', { help: 'Usado para aproveitar a aula em outros concursos do mesmo nível.' }],
       ['title', 'Título da aula', 'text', t.title, { ph: 'Ex.: Concordância verbal' }],
       ['position', 'Posição na disciplina (opcional)', 'number', t.position, { ph: 'Em branco: entra no fim', help: 'Define a ordem das aulas. O aluno vê as aulas publicadas numeradas em sequência (Aula 1, Aula 2…).', extra: { min: 1, max: 999 } }],
       ['is_free_sample', 'Liberar como amostra grátis', 'checkbox', t.is_free_sample, { help: 'Qualquer visitante pode abrir esta aula sem comprar.' }]],
@@ -374,6 +406,10 @@ const views = {
     return [form([['q', 'E-mail do aluno', 'search', '', { ph: 'Digite parte do e-mail ou deixe em branco para ver os mais recentes', help: '"Liberar curso" dá acesso sem pagamento. "Bloquear login" impede a pessoa de entrar no site.' }]], 'Buscar aluno', ({ q }) => search(q), 'Buscando…'), result];
   },
 };
+
+// 'Aproveitar aulas' é declarada primeiro; aqui ela vai para logo depois de 'Aulas'
+{ const reuse = views['Aproveitar aulas']; delete views['Aproveitar aulas']; const after = Object.keys(views).slice(Object.keys(views).indexOf('Aulas') + 1); views['Aproveitar aulas'] = reuse;
+  for (const name of after) { const view = views[name]; delete views[name]; views[name] = view; } }
 
 function show(item) {
   const tabs = el('div', { className: 'tabs' }, ...Object.keys(views).map((name) => {

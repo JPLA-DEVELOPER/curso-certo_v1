@@ -93,6 +93,12 @@ admin.get('/cities/:uf', async (req, res) => {
   res.json(cities.get(uf));
 });
 admin.post('/roles', validate(s.role), route(({ body }) => repo.saveRole(body)));
+admin.post('/topics/level', validate(s.topicIds), route(({ body }) => repo.setLevel(body.ids, body.level)));
+admin.post('/topics/reuse', validate(s.topicIds), async (req, res) => {
+  if (!req.valid.body.examId) return res.status(400).json({ error: 'exam_required' });
+  await repo.audit(req.userId, `POST ${req.path}`);
+  res.json(await repo.reuseTopics(req.valid.body));
+});
 admin.post('/topics', validate(s.topic), route(({ body }) => repo.saveTopic(body)));
 admin.get('/topics/:id', validate(s.byId), route(async ({ params }) => {
   const topic = found(await repo.topic(params.id));

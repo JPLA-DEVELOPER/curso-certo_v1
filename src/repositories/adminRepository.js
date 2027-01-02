@@ -8,7 +8,7 @@ export const overview = () => one(`SELECT
   ${json('SELECT kind, value FROM lookup_values ORDER BY value')} AS lookups,
   ${json("SELECT id, slug, title, city, state, board, to_char(exam_date, 'YYYY-MM-DD') AS exam_date, notice_url, published, (SELECT filename FROM exam_notices n WHERE n.exam_id = exams.id) AS notice_file, EXISTS (SELECT 1 FROM exam_images i WHERE i.exam_id = exams.id) AS has_image FROM exams ORDER BY id DESC")} AS exams,
   ${json('SELECT id, exam_id, slug, title, price_cents, valid_until FROM roles ORDER BY id')} AS roles,
-  ${json('SELECT id, exam_id, role_id, slug, discipline, title, is_free_sample, published, published_at, position, content_md IS NOT NULL AS has_content FROM topics ORDER BY exam_id, discipline, position, id')} AS topics,
+  ${json('SELECT id, exam_id, role_id, slug, discipline, title, is_free_sample, published, published_at, position, level, content_md IS NOT NULL AS has_content FROM topics ORDER BY exam_id, discipline, position, id')} AS topics,
   ${json('SELECT id, topic_id, status, attempts, max_attempts, next_run_at, last_error FROM generation_jobs ORDER BY id DESC LIMIT 50')} AS jobs,
   ${json('SELECT o.id, o.created_at, u.email, o.role_id, o.amount_cents, o.status FROM orders o JOIN users u ON u.id = o.user_id ORDER BY o.created_at DESC LIMIT 50')} AS orders,
   ${json('SELECT discipline, instructions, color FROM discipline_prompts ORDER BY discipline')} AS prompts`);
@@ -24,6 +24,7 @@ export const saveTopic = (t) => withTransaction(async (db) => {
     ? one(`UPDATE topics SET exam_id=$1, role_id=$2, discipline=$3, slug=$4, title=$5, is_free_sample=$6, position=COALESCE($7, position) WHERE id=$8 RETURNING id`, [...values, t.id], db)
     : one(`INSERT INTO topics (exam_id,role_id,discipline,slug,title,is_free_sample,position) VALUES ($1,$2,$3,$4,$5,$6,$7)
         ON CONFLICT (exam_id,role_id,slug) DO UPDATE SET discipline=$3, title=$5, is_free_sample=$6, position=COALESCE($7, topics.position) RETURNING id`, values, db));
+  if (saved && t.level !== undefined) await db.query('UPDATE topics SET level = $2 WHERE id = $1', [saved.id, t.level || null]);
   if (saved && t.position) await db.query(`UPDATE topics SET position = position + 1 WHERE exam_id = $1 AND discipline = $2 AND position >= $3 AND id <> $4
     AND EXISTS (SELECT 1 FROM topics x WHERE x.exam_id = $1 AND x.discipline = $2 AND x.position = $3 AND x.id <> $4)`, [t.examId, t.discipline, t.position, saved.id]);
   return saved;
@@ -83,3 +84,23 @@ export const deleteUser = async (id) => {
 export const deleteOrder = (id) => one("DELETE FROM orders WHERE id::text = $1 AND status IN ('expired', 'cancelled') RETURNING id", [id]);
 export const deleteJob = (id) => one("DELETE FROM generation_jobs WHERE id = $1 AND status <> 'running' RETURNING id", [id]);
 export const deleteNotice = (examId) => one('DELETE FROM exam_notices WHERE exam_id = $1 RETURNING exam_id', [examId]);
+
+export const setLevel = async (ids, level) => ({ updated: (await pool.query('UPDATE topics SET level = $2 WHERE id = ANY($1::bigint[])', [ids, level || null])).rowCount });
+
+// copia aulas (com questões) para outro concurso; a cópia entra como rascunho, para conferir com o edital
+const columnsOf = async (db, table, skip) => (await db.query('SELECT column_name AS c FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = $1 AND is_generated = $2 ORDER BY ordinal_position', [table, 'NEVER']))
+  .rows.map((r) => r.c).filter((c) => !skip.includes(c)).map((c) => `"${c}"`).join(', ');
+export const reuseTopics = ({ ids, examId, roleId }) => withTransaction(async (db) => {
+  const topic = await columnsOf(db, 'topics', ['id', 'exam_id', 'role_id', 'published', 'published_at', 'is_free_sample', 'position']);
+  const question = await columnsOf(db, 'questions', ['id', 'topic_id']);
+  let copied = 0;
+  for (const source of ids) {
+    const row = (await db.query(`INSERT INTO topics (exam_id, role_id, ${topic}) SELECT $2, $3, ${topic} FROM topics t WHERE t.id = $1
+      AND NOT EXISTS (SELECT 1 FROM topics x WHERE x.exam_id = $2 AND x.slug = t.slug AND (x.role_id IS NULL OR $3::bigint IS NULL OR x.role_id = $3))
+      ON CONFLICT DO NOTHING RETURNING id`, [source, examId, roleId ?? null])).rows[0];
+    if (!row) continue;
+    await db.query(`INSERT INTO questions (topic_id, ${question}) SELECT $2, ${question} FROM questions WHERE topic_id = $1`, [source, row.id]);
+    copied += 1;
+  }
+  return { copied, skipped: ids.length - copied };
+});

@@ -24,7 +24,12 @@ new MutationObserver(() => {
       button('A+', 'Aumentar a letra', () => { size = Math.min(1.5, size + 0.0625); }),
       button('Sépia', 'Ligar ou desligar o fundo sépia', () => { sepia = !sepia; }),
     );
-    view.querySelector('h1')?.after(bar);
+    const tabs = view.querySelector('.study-tabs');
+    if (tabs) {
+      const row = Object.assign(document.createElement('div'), { className: 'study-row' });
+      tabs.before(row);
+      row.append(tabs, bar);
+    } else view.querySelector('h1')?.after(bar);
   }
   const at = location.hash.match(/^#\/topico\/(\d+)\/(\d+)/);
   if (view && at) set(`cc-last-${at[2]}`, at[1]);
