@@ -116,10 +116,11 @@ export function mountExam(main, { edital, roles, content, api, signedIn }) {
   const left = when ? Math.round((when - new Date(new Date().toLocaleDateString('en-CA', { timeZone: 'America/Fortaleza' }))) / 864e5) : null;
   const all = content?.all_roles?.length ? content.all_roles : roles.map((r) => ({ title: r.title, ...roleData(content, r.id), education: '' }));
   const total = all.length;
+  const pay = Math.max(0, ...[...all, ...(content?.roles ?? [])].flatMap((r) => String(r.salary ?? '').match(/\d{1,3}(\.\d{3})+(,\d{2})?|\d+(,\d{2})?/g) ?? []).map((n) => Number(n.replace(/\./g, '').replace(',', '.'))).filter((n) => n >= 500));
   const stats = [
     left === null ? null : left > 0 ? [left, left === 1 ? 'dia para a prova' : 'dias para a prova'] : left === 0 ? ['Hoje', 'é o dia da prova'] : [date(when.getTime() + 12 * 36e5), 'prova realizada'],
     total ? [total, total === 1 ? 'cargo' : 'cargos'] : null,
-    content?.stages?.length ? [content.stages.length, content.stages.length === 1 ? 'etapa' : 'etapas'] : null,
+    pay ? [money(Math.round(pay * 100)), 'salário de até'] : null,
   ].filter(Boolean);
   main.innerHTML = `<div class="xpage"><a class="back" href="#/concursos">‹ Concursos</a>
     <div class="xhero">${edital.has_image ? `<img src="/api/exams/${h(edital.slug)}/image" alt="">` : ''}<div>
