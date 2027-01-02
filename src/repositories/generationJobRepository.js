@@ -23,7 +23,7 @@ export async function claim(staleMinutes = 30, jobId = null) {
 
 // Somente dados públicos do edital: nenhuma tabela de usuário entra nesta consulta
 export const context = (topicId) => one(
-  `SELECT e.title AS exam, e.board, r.title AS role, t.discipline, t.title AS topic FROM topics t
+  `SELECT e.title AS exam, e.board, r.title AS role, t.discipline, t.title AS topic, COALESCE(t.level, r.level) AS level FROM topics t
    JOIN exams e ON e.id = t.exam_id LEFT JOIN roles r ON r.id = t.role_id WHERE t.id = $1`, [topicId]);
 export const style = async () => (await one("SELECT value FROM app_settings WHERE key = 'lesson_style'"))?.value ?? '';
 export const cached = async (key) => (await one('SELECT content FROM generated_content WHERE cache_key = $1', [key]))?.content ?? null;

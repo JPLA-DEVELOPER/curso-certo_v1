@@ -43,7 +43,7 @@ export async function enqueueTopic({ topicId, sourceText = '', instructions }) {
   if (!sourceText && !sources.length) throw new HttpError(400, 'no_sources');
   if (sources.filter((x) => x.mime === 'application/pdf' && !x.chunked).reduce((n, x) => n + x.size, 0) > 14e6) throw new HttpError(400, 'sources_too_big');
   const text = instructions || (await prompts.forTopic(topicId))?.instructions || DEFAULT_PROMPT;
-  const sourceHash = createHash('sha256').update(JSON.stringify([sourceText, text, await settings.lessonStyle(), sources.map((x) => x.hash)])).digest('hex');
+  const sourceHash = createHash('sha256').update(JSON.stringify([sourceText, text, await settings.lessonStyle(), sources.map((x) => x.hash), (await jobs.context(t.id))?.level ?? null])).digest('hex');
   const key = cacheKey({ examId: t.exam_id, roleId: t.role_id, topicSlug: t.slug, promptVersion: PROMPT_VERSION, sourceHash });
   const job = await jobs.enqueue({ examId: t.exam_id, roleId: t.role_id, topicSlug: t.slug, topicId: t.id, sourceText, sourceHash, cacheKey: key, maxAttempts: env.GEMINI_MAX_ATTEMPTS, instructions: text });
   if (job) { await jobs.forget(key); await jobs.forget(partKey(key)); }

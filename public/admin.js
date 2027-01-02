@@ -161,7 +161,7 @@ const views = {
     const draw = () => {
       picked.clear();
       const text = search.value.trim().toLowerCase();
-      const found = data.topics.filter((t) => (t.level ?? '') === level.value && `${t.discipline} ${t.title}`.toLowerCase().includes(text));
+      const found = data.topics.filter((t) => (t.level ?? data.roles.find((r) => r.id === t.role_id)?.level ?? '') === level.value && `${t.discipline} ${t.title}`.toLowerCase().includes(text));
       rows.replaceChildren(...(found.length ? found.map((t) => {
         const box = el('input', { type: 'checkbox', onchange: () => (box.checked ? picked.add(t.id) : picked.delete(t.id)) });
         return el('label', { className: 'pick-row' }, box, ` ${t.discipline}: ${t.title} (${examName(t.exam_id)})`);
@@ -279,7 +279,8 @@ const views = {
   'Cargos e preços'(r = {}) {
     const f = form([['examId', 'Concurso', examOptions(), r.exam_id ?? data.exams[0]?.id], ['title', 'Cargo', lookup('role', r.title), r.title, { help: 'Para incluir um cargo que não está na lista, use a aba "Opções das listas".' }], ['slug', '', 'hidden', r.slug],
       ['price', 'Preço do curso (R$)', 'text', r.price_cents ? (r.price_cents / 100).toFixed(2).replace('.', ',') : '', { ph: 'Ex.: 49,90', extra: { inputMode: 'decimal' } }],
-      ['until', 'Alunos têm acesso até (opcional)', 'date', day(r.valid_until), { help: 'Depois desta data o curso deixa de abrir para quem comprou. Em branco, o acesso não vence.' }]],
+      ['until', 'Alunos têm acesso até (opcional)', 'date', day(r.valid_until), { help: 'Depois desta data o curso deixa de abrir para quem comprou. Em branco, o acesso não vence.' }],
+      ['level', 'Nível de escolaridade do cargo', LEVELS, r.level ?? '', { help: 'As aulas deste cargo usam este nível na geração por IA.' }]],
     r.id ? 'Salvar cargo' : 'Cadastrar cargo', async ({ price, until, ...d }) => {
       const cents = Math.round(Number(price.replace(/\./g, '').replace(',', '.')) * 100);
       if (!(cents > 0)) return warn('Informe o preço, por exemplo 49,90.');
@@ -299,7 +300,7 @@ const views = {
       ['examId', 'Concurso', examOptions(), examId], ['roleId', 'Cargo', [['', 'Todos os cargos do concurso']], '', { help: 'Escolha "Todos os cargos" para matérias comuns, como Português. Escolha um cargo para conteúdo exclusivo dele.' }],
       ['discipline', 'Disciplina', lookup('discipline', t.discipline), t.discipline, { help: 'Para incluir uma disciplina nova, use a aba "Opções das listas".' }],
       { section: '2. Sobre a aula' },
-      ['level', 'Nível de escolaridade', LEVELS, t.level ?? '', { help: 'Usado para aproveitar a aula em outros concursos do mesmo nível.' }],
+      ['level', 'Nível de escolaridade', LEVELS, t.level ?? '', { help: 'Em branco, vale o nível do cargo. Muda a linguagem da IA e permite aproveitar a aula em outros concursos.' }],
       ['title', 'Título da aula', 'text', t.title, { ph: 'Ex.: Concordância verbal' }],
       ['position', 'Posição na disciplina (opcional)', 'number', t.position, { ph: 'Em branco: entra no fim', help: 'Define a ordem das aulas. O aluno vê as aulas publicadas numeradas em sequência (Aula 1, Aula 2…).', extra: { min: 1, max: 999 } }],
       ['is_free_sample', 'Liberar como amostra grátis', 'checkbox', t.is_free_sample, { help: 'Qualquer visitante pode abrir esta aula sem comprar.' }]],

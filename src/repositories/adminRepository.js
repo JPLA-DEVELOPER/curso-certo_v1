@@ -7,7 +7,7 @@ const json = (sql) => `(SELECT COALESCE(json_agg(x), '[]') FROM (${sql}) x)`;
 export const overview = () => one(`SELECT
   ${json('SELECT kind, value FROM lookup_values ORDER BY value')} AS lookups,
   ${json("SELECT id, slug, title, city, state, board, to_char(exam_date, 'YYYY-MM-DD') AS exam_date, notice_url, published, (SELECT filename FROM exam_notices n WHERE n.exam_id = exams.id) AS notice_file, EXISTS (SELECT 1 FROM exam_images i WHERE i.exam_id = exams.id) AS has_image FROM exams ORDER BY id DESC")} AS exams,
-  ${json('SELECT id, exam_id, slug, title, price_cents, valid_until, published FROM roles ORDER BY id')} AS roles,
+  ${json('SELECT id, exam_id, slug, title, price_cents, valid_until, published, level FROM roles ORDER BY id')} AS roles,
   ${json('SELECT id, exam_id, role_id, slug, discipline, title, is_free_sample, published, published_at, position, level, content_md IS NOT NULL AS has_content FROM topics ORDER BY exam_id, discipline, position, id')} AS topics,
   ${json('SELECT id, topic_id, status, attempts, max_attempts, next_run_at, last_error FROM generation_jobs ORDER BY id DESC LIMIT 50')} AS jobs,
   ${json('SELECT o.id, o.created_at, u.email, o.role_id, o.amount_cents, o.status FROM orders o JOIN users u ON u.id = o.user_id ORDER BY o.created_at DESC LIMIT 50')} AS orders,
@@ -15,8 +15,13 @@ export const overview = () => one(`SELECT
 export const saveExam = (e) => one(`INSERT INTO exams (slug,title,city,state,board,exam_date,notice_url,published) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
   ON CONFLICT (slug) DO UPDATE SET title=$2, city=$3, state=$4, board=$5, exam_date=$6, notice_url=$7, published=$8 RETURNING id`,
   [e.slug, e.title, e.city, e.state, e.board, e.exam_date, e.notice_url, e.published]);
-export const saveRole = (r) => one(`INSERT INTO roles (exam_id,slug,title,price_cents,valid_until) VALUES ($1,$2,$3,$4,$5)
+const upsertRole = (r) => one(`INSERT INTO roles (exam_id,slug,title,price_cents,valid_until) VALUES ($1,$2,$3,$4,$5)
   ON CONFLICT (exam_id,slug) DO UPDATE SET title=$3, price_cents=$4, valid_until=$5 RETURNING id`, [r.examId, r.slug, r.title, r.price_cents, r.valid_until]);
+export const saveRole = async (r) => {
+  const saved = await upsertRole(r);
+  if (saved && r.level !== undefined) await pool.query('UPDATE roles SET level = $2 WHERE id = $1', [saved.id, r.level || null]);
+  return saved;
+};
 export const saveTopic = (t) => withTransaction(async (db) => {
   const values = [t.examId, t.roleId, t.discipline, t.slug, t.title, t.is_free_sample, t.position ?? null];
   // com id é edição: trocar concurso ou cargo não cria uma aula repetida
@@ -99,6 +104,8 @@ export const reuseTopics = ({ ids, examId, roleId }) => withTransaction(async (d
       AND NOT EXISTS (SELECT 1 FROM topics x WHERE x.exam_id = $2 AND x.slug = t.slug AND (x.role_id IS NULL OR $3::bigint IS NULL OR x.role_id = $3))
       ON CONFLICT DO NOTHING RETURNING id`, [source, examId, roleId ?? null])).rows[0];
     if (!row) continue;
+    // a aula sem nível próprio leva o nível do cargo de origem
+    await db.query('UPDATE topics SET level = COALESCE(level, (SELECT r.level FROM topics s JOIN roles r ON r.id = s.role_id WHERE s.id = $2)) WHERE id = $1', [row.id, source]);
     await db.query(`INSERT INTO questions (topic_id, ${question}) SELECT $2, ${question} FROM questions WHERE topic_id = $1`, [source, row.id]);
     copied += 1;
   }

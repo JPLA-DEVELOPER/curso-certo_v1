@@ -11,7 +11,7 @@ export const byId = { params: z.object({ id }) };
 export const search = { query: z.object({ q: z.string().max(100).default('') }) };
 export const exam = body({ slug, title: str(), city: str(), state: z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/), board: opt(str()), exam_date: opt(z.string().date()),
   notice_url: opt(z.string().url().startsWith('https://')), published: bool });
-export const role = body({ examId: id, slug, title: str(), price_cents: id, valid_until: opt(z.string().datetime({ offset: true })) });
+export const role = body({ level: z.enum(['fundamental_incompleto', 'fundamental', 'medio', 'superior', '']).optional(), examId: id, slug, title: str(), price_cents: id, valid_until: opt(z.string().datetime({ offset: true })) });
 const level = z.enum(['fundamental_incompleto', 'fundamental', 'medio', 'superior', '']);
 export const topicIds = body({ ids: z.array(id).min(1).max(200), level: level.optional(), examId: id.optional(), roleId: opt(id).optional() });
 export const topic = body({ level: level.optional(), id: id.optional(), position: opt(z.coerce.number().int().min(1).max(999)).optional(), examId: id, roleId: opt(id), discipline: str(), slug, title: str(), is_free_sample: bool });

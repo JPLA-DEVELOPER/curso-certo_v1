@@ -19,9 +19,16 @@ Crie entre 10 e 30 questões, conforme a extensão do assunto, misturando certo/
 Em "certo_errado", "answer" é só a letra: "C" para certo ou "E" para errado. Nunca escreva a palavra.`;
 
 const notes = (text) => (text ? `Observações sobre o conteúdo (não mudam o estilo nem a estrutura):\n${text}\n\n` : '');
+const PUBLIC = {
+  fundamental_incompleto: 'ensino fundamental incompleto. Use linguagem muito simples, frases curtas, passo a passo e muitos exemplos do cotidiano. Explique todo termo difícil. Questões diretas, sobre o essencial.',
+  fundamental: 'ensino fundamental completo. Use linguagem simples e explique os termos técnicos. Questões de aplicação em situações comuns.',
+  medio: 'ensino médio ou técnico. Seja objetivo e use os termos da área, definindo-os na primeira vez. Questões de interpretação e comparação de conceitos.',
+  superior: 'ensino superior. Aprofunde, com exceções e discussões presentes nas fontes. Questões com casos e pegadinhas mais elaboradas.',
+};
+const audience = (level) => (PUBLIC[level] ? `\nNível do público: ${PUBLIC[level]} O nível não autoriza omitir assunto do edital nem fugir das fontes.` : '');
 // lista explícita de campos: nada além disto chega à API
-export const buildPrompt = ({ exam, board, role, discipline, topic }, sourceText) =>
-  `Concurso: ${exam}\nBanca: ${board ?? 'não definida'}\nCargo: ${role ?? 'comum a todos'}\nDisciplina: ${discipline}\nTópico: ${topic}\n\nTexto-base:\n"""\n${sourceText}\n"""`;
+export const buildPrompt = ({ exam, board, role, discipline, topic, level }, sourceText) =>
+  `Concurso: ${exam}\nBanca: ${board ?? 'não definida'}\nCargo: ${role ?? 'comum a todos'}\nDisciplina: ${discipline}\nTópico: ${topic}${audience(level)}\n\nTexto-base:\n"""\n${sourceText}\n"""`;
 
 export function msUntilPacificMidnight(now = new Date()) {
   const [h, m, s] = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Los_Angeles', hourCycle: 'h23', hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(now).split(':').map(Number);
