@@ -143,3 +143,9 @@ main .timeline button{flex:1 1 0;width:auto;min-width:0;min-height:0;padding:0;b
  main .reading button{min-width:28px;padding:2px 5px;font-size:.72rem}
  header nav>a.keep{font-size:0;padding:7px}header nav>a.keep .ic{margin:0;width:20px;height:20px}
 }
+
+/* uso da IA: atalho discreto no painel lateral */
+.admin main>.tabs button.ai-info{font-size:.82rem;font-weight:400;color:var(--muted);border-top:1px solid var(--line);border-radius:0;margin-top:6px}
+@media(max-width:899px){.admin main>.tabs button.ai-info{border-top:0;margin-top:0}}
+#aiLegend{max-width:min(620px,92vw);max-height:80vh;border:1px solid var(--line);border-radius:16px;padding:20px 24px}
+#aiLegend::backdrop{background:#0d1b2a80}#aiLegend h2{margin-top:0}#aiLegend li{margin-bottom:4px}

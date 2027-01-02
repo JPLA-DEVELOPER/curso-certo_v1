@@ -139,10 +139,17 @@ function markAi() {
     mark.setAttribute('aria-label', 'usa IA');
     button.append(' ', mark);
   }
-  if (location.pathname === '/admin.html' && !document.querySelector('#aiLegend')) {
-    const legend = Object.assign(document.createElement('details'), { id: 'aiLegend', className: 'card' });
-    legend.innerHTML = `<summary>${ic('sparkles')} Onde a IA é usada</summary><ul>${Object.entries(AI).map(([name, cost]) => `<li><b>${name}</b>: ${cost}</li>`).join('')}</ul>`;
-    document.querySelector('main')?.before(legend);
+  // atalho discreto no fim do painel lateral; a lista abre numa janela
+  const tabs = location.pathname === '/admin.html' && document.querySelector('main > .tabs');
+  if (tabs && !tabs.querySelector('.ai-info')) {
+    let legend = document.querySelector('#aiLegend');
+    if (!legend) {
+      legend = document.body.appendChild(Object.assign(document.createElement('dialog'), { id: 'aiLegend' }));
+      legend.innerHTML = `<h2>Onde a IA é usada</h2><ul>${Object.entries(AI).map(([name, cost]) => `<li><b>${name}</b>: ${cost}</li>`).join('')}</ul><form method="dialog"><button>Fechar</button></form>`;
+    }
+    const open = Object.assign(document.createElement('button'), { type: 'button', className: 'ai-info', innerHTML: `${ic('sparkles')} Uso da IA` });
+    open.onclick = () => legend.showModal();
+    tabs.append(open);
   }
 }
 new MutationObserver(() => { markAi(); drawDiagrams(); }).observe(document.body, { childList: true, subtree: true });
